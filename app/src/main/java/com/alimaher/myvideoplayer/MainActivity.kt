@@ -133,7 +133,19 @@ class MainActivity : ComponentActivity() {
 @Composable private fun Settings(prefs: PlayerPrefs, update: (PlayerPrefs) -> Unit, theme: Int, setTheme: (Int) -> Unit, accent: Color, setAccent: (Color) -> Unit, back: () -> Unit) {
     var selectedTheme by remember(theme) { mutableIntStateOf(theme) }; val swatches = listOf(Brush.linearGradient(listOf(PurpleDeep, Purple)), Brush.linearGradient(listOf(Color(0xFF111111), Color(0xFF3A3A3A))), Brush.linearGradient(listOf(Color(0xFF0D47A1), Color(0xFF00ACC1))), Brush.linearGradient(listOf(Color(0xFF4A148C), Color(0xFFE91E63))))
     Box(Modifier.fillMaxSize().background(Gradient)) { Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text("Theme & Settings") }, navigationIcon = { IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") } }) }) { pad -> LazyColumn(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        item { Text("Theme selector", color = accent, style = MaterialTheme.typography.titleMedium); LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(vertical = 12.dp)) { swatches.forEachIndexed { index, brush -> item { Box(Modifier.size(120.dp, 82.dp).clip(RoundedCornerShape(14.dp)).background(brush).border(if (selectedTheme == index) 3.dp else 0.dp, accent, RoundedCornerShape(14.dp)).clickable { selectedTheme = index }) { Text(if (selectedTheme == index) "Selected" else "Preview", color = Color.White, modifier = Modifier.align(Alignment.Center), fontWeight = FontWeight.Bold) } } }; Button({ setTheme(selectedTheme) }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = accent)) { Text("Apply") } }
+        item {
+            Text("Theme selector", color = accent, style = MaterialTheme.typography.titleMedium)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(vertical = 12.dp)) {
+                swatches.forEachIndexed { index, brush ->
+                    item {
+                        Box(Modifier.size(120.dp, 82.dp).clip(RoundedCornerShape(14.dp)).background(brush).border(if (selectedTheme == index) 3.dp else 0.dp, accent, RoundedCornerShape(14.dp)).clickable { selectedTheme = index }) {
+                            Text(if (selectedTheme == index) "Selected" else "Preview", color = Color.White, modifier = Modifier.align(Alignment.Center), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Button({ setTheme(selectedTheme) }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = accent)) { Text("Apply") }
+        }
         item { Text("Playback memory", color = accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp)); SettingSwitch("Resume playback", prefs.resumePlayback) { update(prefs.copy(resumePlayback = it)) }; SettingSwitch("Remember speed", prefs.rememberSpeed) { update(prefs.copy(rememberSpeed = it)) }; SettingSwitch("Remember brightness", prefs.rememberBrightness) { update(prefs.copy(rememberBrightness = it)) }; SettingSwitch("Remember aspect ratio", prefs.rememberAspect) { update(prefs.copy(rememberAspect = it)) } }
         item { Text("Gestures", color = accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp)); SettingSwitch("Volume gesture", prefs.volumeGesture) { update(prefs.copy(volumeGesture = it)) }; SettingSwitch("Brightness gesture", prefs.brightnessGesture) { update(prefs.copy(brightnessGesture = it)) }; SettingSwitch("Seek gesture", prefs.seekGesture) { update(prefs.copy(seekGesture = it)) }; SettingSwitch("Double-tap to seek", prefs.doubleTap) { update(prefs.copy(doubleTap = it)) }; SettingSwitch("Long-press 2x speed", prefs.longPress) { update(prefs.copy(longPress = it)) }; SettingSwitch("Vibration / haptics", prefs.haptics) { update(prefs.copy(haptics = it)) } }
     } } }
