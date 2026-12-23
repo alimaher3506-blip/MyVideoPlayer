@@ -151,5 +151,5 @@ class MainActivity : ComponentActivity() {
         } else IconButton({ locked = false }, Modifier.align(Alignment.Center)) { Icon(Icons.Default.Lock, "Unlock", tint = accent, modifier = Modifier.size(44.dp)) }
     }
 }
-@Composable private fun RowScope.quick(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean = false, action: () -> Unit) { IconButton(action, Modifier.size(52.dp).background(if (selected) Orange.copy(.3f) else Color.Black.copy(.35f), CircleShape)) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, label, tint = if (selected) Orange else Color.White, modifier = Modifier.size(22.dp)); Text(label, color = Color.White, fontSize = 8.sp) } } }
+@Composable private fun quick(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean = false, action: () -> Unit) { IconButton(action, Modifier.size(52.dp).background(if (selected) Orange.copy(.3f) else Color.Black.copy(.35f), CircleShape)) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, label, tint = if (selected) Orange else Color.White, modifier = Modifier.size(22.dp)); Text(label, color = Color.White, fontSize = 8.sp) } } }
 fun format(ms: Long): String = String.format("%d:%02d", TimeUnit.MILLISECONDS.toMinutes(ms), TimeUnit.MILLISECONDS.toSeconds(ms) % 60)
