@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -152,6 +153,7 @@ class MainActivity : ComponentActivity() {
 }
 @Composable private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) { ListItem(headlineContent = { Text(label, color = Color.White) }, trailingContent = { Switch(checked, onChange) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
 
+@OptIn(UnstableApi::class)
 @Composable private fun Player(video: Video, all: List<Video>, prefs: PlayerPrefs, accent: Color, back: () -> Unit) {
     val context = LocalContext.current; val player = remember { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(video.uri)); prepare(); playWhenReady = true } }; var locked by remember { mutableStateOf(false) }; var speed by remember { mutableFloatStateOf(1f) }; var aspect by remember { mutableStateOf("Fit") }; var muted by remember { mutableStateOf(false) }; var night by remember { mutableStateOf(false) }; var dragging by remember { mutableStateOf(0f) }
     DisposableEffect(Unit) { onDispose { player.release() } }
