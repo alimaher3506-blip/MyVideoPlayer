@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -69,8 +70,8 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Home(videos: List<Video>, query: String, onQuery: (String) -> Unit, settings: () -> Unit, open: (Video) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }; var searching by remember { mutableStateOf(false) }
-    Scaffold(topBar = { TopAppBar(title = { if (searching) OutlinedTextField(query, onQuery, singleLine = true, placeholder = { Text("Search videos") }, modifier = Modifier.fillMaxWidth()) else Text("My Video Player", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }, actions = { IconButton({ searching = !searching }) { Icon(Icons.Default.Search, "Search") }; IconButton(settings) { Icon(Icons.Default.Settings, "Settings") } }) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background)) { TabRow(tab, containerColor = Card, contentColor = Orange) { Tab(tab == 0, { tab = 0 }, text = { Text("Videos") }); Tab(tab == 1, { tab = 1 }, text = { Text("Folders") }) }; if (tab == 0) LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(videos, key = { it.id }) { VideoCard(it, open) } } else FolderList(videos) }
+    Scaffold(topBar = { TopAppBar(title = { if (searching) OutlinedTextField(query, onQuery, singleLine = true, placeholder = { Text(stringResource(R.string.search_videos)) }, modifier = Modifier.fillMaxWidth()) else Text(stringResource(R.string.app_name), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }, actions = { IconButton({ searching = !searching }) { Icon(Icons.Default.Search, "Search") }; IconButton(settings) { Icon(Icons.Default.Settings, "Settings") } }) }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background)) { TabRow(tab, containerColor = Card, contentColor = Orange) { Tab(tab == 0, { tab = 0 }, text = { Text(stringResource(R.string.videos)) }); Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(R.string.folders)) }) }; if (tab == 0) LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(videos, key = { it.id }) { VideoCard(it, open) } } else FolderList(videos) }
     }
 }
 

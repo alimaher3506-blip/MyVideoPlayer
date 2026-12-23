@@ -1,1 +1,7 @@
-<resources><string name="app_name">My Video Player</string></resources>
+<resources>
+    <string name="app_name">NovaPlayer</string>
+    <string name="search_videos">Search videos</string>
+    <string name="videos">Videos</string>
+    <string name="folders">Folders</string>
+    <string name="settings">Settings</string>
+</resources>

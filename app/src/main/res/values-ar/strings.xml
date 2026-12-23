@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">نوفا بلاير</string>
+    <string name="search_videos">البحث عن فيديوهات</string>
+    <string name="videos">الفيديوهات</string>
+    <string name="folders">المجلدات</string>
+    <string name="settings">الإعدادات</string>
+</resources>
