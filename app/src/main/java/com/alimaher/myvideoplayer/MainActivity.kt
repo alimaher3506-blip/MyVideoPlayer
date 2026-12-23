@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Home(videos: List<Video>, query: String, onQuery: (String) -> Unit, settings: () -> Unit, open: (Video) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }; var searching by remember { mutableStateOf(false) }
     Scaffold(topBar = { TopAppBar(title = { if (searching) OutlinedTextField(query, onQuery, singleLine = true, placeholder = { Text("Search videos") }, modifier = Modifier.fillMaxWidth()) else Text("My Video Player", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }, actions = { IconButton({ searching = !searching }) { Icon(Icons.Default.Search, "Search") }; IconButton(settings) { Icon(Icons.Default.Settings, "Settings") } }) }) { pad ->
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
 @Composable fun Player(video: Video, all: List<Video>, back: () -> Unit) { val context = androidx.compose.ui.platform.LocalContext.current; val player = remember { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(video.uri)); prepare(); playWhenReady = true } }; var locked by remember { mutableStateOf(false) }; var speed by remember { mutableFloatStateOf(1f) }; DisposableEffect(Unit) { onDispose { player.release() } }; Box(Modifier.fillMaxSize().background(Color.Black)) { AndroidView({ PlayerView(it).apply { this.player = player; useController = true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } }, Modifier.fillMaxSize().pointerInput(Unit) { detectVerticalDragGestures { _, drag -> if (!locked) player.volume = (player.volume - drag / 1000f).coerceIn(0f, 1f) } }); if (!locked) Row(Modifier.fillMaxWidth().padding(8.dp).align(Alignment.TopCenter), verticalAlignment = Alignment.CenterVertically) { IconButton(back) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }; Text(video.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1); IconButton({ speed = if (speed == 2f) .5f else speed + .5f; player.setPlaybackSpeed(speed) }) { Text("${speed}x", color = Orange) }; IconButton({ locked = true }) { Icon(Icons.Default.Lock, "Lock", tint = Color.White) } } else IconButton({ locked = false }, Modifier.align(Alignment.Center)) { Icon(Icons.Default.Lock, "Unlock", tint = Orange, modifier = Modifier.size(42.dp)) } }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Settings(dark: Boolean, setDark: (Boolean) -> Unit, accent: Color, setAccent: (Color) -> Unit, back: () -> Unit) { Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") } }) }) { pad -> LazyColumn(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("Appearance", color = accent, style = MaterialTheme.typography.titleMedium); SettingSwitch("Dark charcoal theme", dark, setDark); Text("Accent color", modifier = Modifier.padding(top = 8.dp)); Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { listOf(Orange, Color(0xFF00BCD4), Color(0xFF7C4DFF), Color(0xFF4CAF50)).forEach { c -> IconButton({ setAccent(c) }) { Icon(Icons.Default.Circle, null, tint = c, modifier = Modifier.size(32.dp)) } } } }; item { Text("Playback", color = accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp)); SettingSwitch("Resume playback", true, {}); SettingSwitch("Auto-play next", true, {}) }; item { Text("Gestures", color = accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp)); SettingSwitch("Volume gesture", true, {}); SettingSwitch("Brightness gesture", true, {}); SettingSwitch("Seek gesture", true, {}) } } } }
 @Composable fun SettingSwitch(label: String, checked: Boolean, change: (Boolean) -> Unit) { ListItem(headlineContent = { Text(label) }, trailingContent = { Switch(checked, change) }) }
 fun format(ms: Long): String = String.format("%d:%02d", TimeUnit.MILLISECONDS.toMinutes(ms), TimeUnit.MILLISECONDS.toSeconds(ms) % 60)
