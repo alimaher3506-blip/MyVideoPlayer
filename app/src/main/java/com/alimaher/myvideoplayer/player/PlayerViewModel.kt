@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.alimaher.myvideoplayer.player.service.PlayerPlaybackService
@@ -109,6 +110,7 @@ sealed interface PlayerEvent {
     data object ResetSettings : PlayerEvent
 }
 
+@UnstableApi
 class PlayerViewModel(application: Application, private val savedStateHandle: SavedStateHandle) : AndroidViewModel(application) {
     private val useCases = PlayerUseCases(application)
     private val _state = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
