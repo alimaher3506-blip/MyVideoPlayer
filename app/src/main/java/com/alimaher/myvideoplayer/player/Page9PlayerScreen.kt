@@ -351,6 +351,7 @@ private fun PlayerSheetContent(s: PlayerUiState.Ready, queue: List<Video>, vm: P
 @Composable private fun SettingRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(label, color = Color.White, modifier = Modifier.weight(1f)); Switch(checked, onChange) } }
 private fun formatPlayerTime(ms: Long): String { val safe = ms.coerceAtLeast(0) / 1000; return if (safe >= 3600) "%d:%02d:%02d".format(safe / 3600, (safe % 3600) / 60, safe % 60) else "%d:%02d".format(safe / 60, safe % 60) }
 
+@UnstableApi
 private fun captureVideoFrame(context: Context, vm: PlayerViewModel, playerView: PlayerView?, enabled: Boolean) {
     if (!enabled) { vm.feedbackForUi(context.getString(R.string.player_disabled)); return }
     if (Build.VERSION.SDK_INT < 29) { vm.feedbackForUi(context.getString(R.string.player_capture_os_fallback)); return }
