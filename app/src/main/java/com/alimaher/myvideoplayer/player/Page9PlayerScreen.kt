@@ -1,4 +1,3 @@
-====================================================================================================
 package com.alimaher.myvideoplayer.player
 
 import android.app.PictureInPictureParams

@@ -1,4 +1,3 @@
-====================================================================================================
 package com.alimaher.myvideoplayer
 
 import android.Manifest
