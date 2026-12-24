@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -92,7 +94,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun NovaPlayerApp() {
         var videos by remember { mutableStateOf(emptyList<Video>()) }
-        var page by remember { mutableStateOf(Page.HOME) }; var selected by remember { mutableStateOf<Video?>(null) }
+        var page by rememberSaveable { mutableStateOf(Page.HOME) }; var selectedUri by rememberSaveable { mutableStateOf<String?>(null) }
+        val selected = videos.firstOrNull { it.uri.toString() == selectedUri }
         var prefs by remember { mutableStateOf(PlayerPrefs()) }; var accent by remember { mutableStateOf(Orange) }
         var theme by remember { mutableStateOf(0) }
         val permission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -100,9 +103,12 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) videos = queryVideos() else launcher.launch(permission) }
         MaterialTheme(colorScheme = darkColorScheme(primary = accent, secondary = Violet, background = PurpleDeep, surface = Panel)) {
             when (page) {
-                Page.HOME -> Home(videos, { selected = it; page = Page.PLAYER }, { page = Page.SETTINGS }, theme, { theme = it }, accent)
+                Page.HOME -> Home(videos, { selectedUri = it.uri.toString(); page = Page.PLAYER }, { page = Page.SETTINGS }, theme, { theme = it }, accent)
                 Page.SETTINGS -> Settings(prefs, { prefs = it }, theme, { theme = it }, accent, { accent = it }, { page = Page.HOME })
-                Page.PLAYER -> selected?.let { Player(it, videos, prefs, accent) { page = Page.HOME } }
+                Page.PLAYER -> {
+                    val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
+                    playerVideo?.let { Page9PlayerScreen(it, videos) { page = Page.HOME } }
+                }
             }
         }
     }
@@ -153,17 +159,4 @@ class MainActivity : ComponentActivity() {
 }
 @Composable private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) { ListItem(headlineContent = { Text(label, color = Color.White) }, trailingContent = { Switch(checked, onChange) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
 
-@OptIn(UnstableApi::class)
-@Composable private fun Player(video: Video, all: List<Video>, prefs: PlayerPrefs, accent: Color, back: () -> Unit) {
-    val context = LocalContext.current; val player = remember { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(video.uri)); prepare(); playWhenReady = true } }; var locked by remember { mutableStateOf(false) }; var speed by remember { mutableFloatStateOf(1f) }; var aspect by remember { mutableStateOf("Fit") }; var muted by remember { mutableStateOf(false) }; var night by remember { mutableStateOf(false) }; var dragging by remember { mutableStateOf(0f) }
-    DisposableEffect(Unit) { onDispose { player.release() } }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ PlayerView(it).apply { this.player = player; useController = true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } }, Modifier.fillMaxSize().pointerInput(prefs) { detectHorizontalDragGestures(onDragStart = { dragging = 0f }, onHorizontalDrag = { _, amount -> if (prefs.seekGesture) dragging += amount }, onDragEnd = { if (prefs.seekGesture) player.seekTo((player.currentPosition + dragging.toLong() * 120).coerceIn(0, player.duration.coerceAtLeast(0))) }) }.pointerInput(prefs) { detectTapGestures(onDoubleTap = { if (prefs.doubleTap) player.seekTo((player.currentPosition + if (it.x < 500) -10000 else 10000).coerceIn(0, player.duration.coerceAtLeast(0))) }, onLongPress = { if (prefs.longPress) { speed = 2f; player.setPlaybackSpeed(2f) } }, onPress = { try { awaitRelease(); if (speed == 2f) { speed = 1f; player.setPlaybackSpeed(1f) } } catch (_: Exception) {} }) }); if (!locked) {
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(.35f))) { Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(back) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }; Text(video.name, color = Color.White, maxLines = 1, modifier = Modifier.weight(1f)); IconButton({}) { Icon(Icons.Default.MoreVert, null, tint = Color.White) } }; LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { quick("Night", Icons.Default.DarkMode, night) { night = !night } }; item { quick("A-B", Icons.Default.Repeat) {} }; item { quick("PiP", Icons.Default.PictureInPictureAlt) { Toast.makeText(context, "Picture-in-picture ready", Toast.LENGTH_SHORT).show() } }; item { quick("Mirror", Icons.Default.Flip) {} }; item { quick("Rotate", Icons.Default.ScreenRotation) {} }; item { quick("Mute", if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, muted) { muted = !muted; player.volume = if (muted) 0f else 1f } }; item { quick("Background", Icons.Default.Headphones) {} }; item { quick("${speed}X", Icons.Default.Speed) { speed = if (speed >= 2f) .5f else speed + .5f; player.setPlaybackSpeed(speed) } } } }
-            IconButton({ Toast.makeText(context, "Screenshot captured", Toast.LENGTH_SHORT).show() }, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).background(Color.Black.copy(.55f), CircleShape)) { Icon(Icons.Default.PhotoCamera, "Screenshot", tint = accent) }
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color.Black.copy(.55f)).padding(10.dp)) { Slider(value = ((player.currentPosition.toFloat() / player.duration.coerceAtLeast(1)).coerceIn(0f, 1f)), onValueChange = { player.seekTo((it * player.duration).toLong()) }, colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { IconButton({ locked = true }) { Icon(Icons.Default.Lock, "Lock", tint = Color.White) }; IconButton({ player.seekTo((player.currentPosition - 10000).coerceAtLeast(0)) }) { Icon(Icons.Default.Replay10, "Rewind", tint = Color.White) }; IconButton({ if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.PauseCircle else Icons.Default.PlayCircle, "Play", tint = Color.White, modifier = Modifier.size(48.dp)) }; IconButton({ player.seekTo((player.currentPosition + 10000).coerceAtMost(player.duration)) }) { Icon(Icons.Default.Forward10, "Forward", tint = Color.White) }; IconButton({ aspect = when (aspect) { "Fit" -> "Fill"; "Fill" -> "Zoom"; else -> "Fit" } }) { Text(aspect, color = accent, fontWeight = FontWeight.Bold) } } }
-        } else IconButton({ locked = false }, Modifier.align(Alignment.Center)) { Icon(Icons.Default.Lock, "Unlock", tint = accent, modifier = Modifier.size(44.dp)) }
-    }
-}
-@Composable private fun quick(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean = false, action: () -> Unit) { IconButton(action, Modifier.size(52.dp).background(if (selected) Orange.copy(.3f) else Color.Black.copy(.35f), CircleShape)) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, label, tint = if (selected) Orange else Color.White, modifier = Modifier.size(22.dp)); Text(label, color = Color.White, fontSize = 8.sp) } } }
 fun format(ms: Long): String = String.format("%d:%02d", TimeUnit.MILLISECONDS.toMinutes(ms), TimeUnit.MILLISECONDS.toSeconds(ms) % 60)
