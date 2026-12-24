@@ -76,6 +76,7 @@ data class PlayerPrefs(
     val longPress: Boolean = true
 )
 
+@UnstableApi
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { NovaPlayerApp() } }
 
