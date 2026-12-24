@@ -8,6 +8,10 @@ class PlayerUseCases(context: Context) {
     private val repository = PlayerPreferencesRepository(context.applicationContext)
 
     fun observeSettings(): Flow<PlayerSettings> = repository.settings
+    fun observeHomePreferences(): Flow<String> = repository.homePreferences
+    fun observeTheme(): Flow<Int> = repository.theme
+    suspend fun saveHomePreferences(value: String) = repository.saveHomePreferences(value)
+    suspend fun saveTheme(value: Int) = repository.saveTheme(value)
 
     suspend fun loadSettings(): PlayerSettings = repository.settings.first()
 

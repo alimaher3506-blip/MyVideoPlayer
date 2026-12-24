@@ -18,7 +18,7 @@ private val Context.playerDataStore by preferencesDataStore(name = "player_setti
 
 data class PlayerSettings(
     val autoHideControls: Boolean = true,
-    val controlsTimeoutMs: Int = 5_000,
+    val controlsTimeoutMs: Int = 3_500,
     val doubleTapSeek: Boolean = true,
     val doubleTapSeekMs: Int = 10_000,
     val edgeVolumeGesture: Boolean = true,
@@ -76,6 +76,12 @@ class PlayerPreferencesRepository(private val context: Context) {
     }
 
     private val defaults = PlayerSettings()
+    private val homePrefsKey = stringPreferencesKey("home_prefs")
+    private val themeKey = intPreferencesKey("app_theme")
+    val homePreferences: Flow<String> = safePreferences.map { it[homePrefsKey] ?: "" }
+    val theme: Flow<Int> = safePreferences.map { it[themeKey] ?: 0 }
+    suspend fun saveHomePreferences(value: String) { context.playerDataStore.edit { it[homePrefsKey] = value } }
+    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 3) } }
     private val safePreferences = context.playerDataStore.data.catch { error ->
         if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw error
     }
@@ -89,7 +95,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             edgeVolumeGesture = p[K.volumeGesture] ?: defaults.edgeVolumeGesture,
             edgeBrightnessGesture = p[K.brightnessGesture] ?: defaults.edgeBrightnessGesture,
             longPressSpeed = p[K.longPress] ?: defaults.longPressSpeed,
-            longPressSpeedValue = (p[K.longPressSpeed] ?: defaults.longPressSpeedValue).coerceIn(1.25f, 4f),
+            longPressSpeedValue = (p[K.longPressSpeed] ?: defaults.longPressSpeedValue).coerceIn(2f, 3f),
             rememberPosition = p[K.rememberPosition] ?: defaults.rememberPosition,
             rememberBrightness = p[K.rememberBrightness] ?: defaults.rememberBrightness,
             rememberSpeed = p[K.rememberSpeed] ?: defaults.rememberSpeed,
@@ -120,7 +126,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.volumeGesture] = value.edgeVolumeGesture
             p[K.brightnessGesture] = value.edgeBrightnessGesture
             p[K.longPress] = value.longPressSpeed
-            p[K.longPressSpeed] = value.longPressSpeedValue.coerceIn(1.25f, 4f)
+            p[K.longPressSpeed] = value.longPressSpeedValue.coerceIn(2f, 3f)
             p[K.rememberPosition] = value.rememberPosition
             p[K.rememberBrightness] = value.rememberBrightness
             p[K.rememberSpeed] = value.rememberSpeed

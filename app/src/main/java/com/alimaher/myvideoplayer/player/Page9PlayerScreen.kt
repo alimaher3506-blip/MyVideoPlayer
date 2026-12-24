@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +62,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlin.math.absoluteValue
 
 private val PlayerBlack = Color(0xD9000000)
 
@@ -79,13 +83,19 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
             window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
             WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        val lifecycle = activity?.lifecycle
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.stopForLifecycle() }
+        lifecycle?.addObserver(observer)
         onDispose {
+            lifecycle?.removeObserver(observer)
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, true)
                 if (oldStatus != null) window.statusBarColor = oldStatus
                 if (oldNavigation != null) window.navigationBarColor = oldNavigation
                 if (oldBrightness != null) window.attributes = window.attributes.apply { screenBrightness = oldBrightness }
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             if (activity != null && oldOrientation != null) activity.requestedOrientation = oldOrientation
         }
@@ -155,9 +165,20 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                             if (!current.locked && !targetRightSide && current.settings.edgeBrightnessGesture) vm.dispatch(PlayerEvent.SetBrightness((initialValue + fraction).coerceIn(.05f, 1f)))
                             else if (!current.locked && targetRightSide && current.settings.edgeVolumeGesture) vm.dispatch(PlayerEvent.SetVolume((initialValue + fraction).coerceIn(0f, 1f)))
                         }, onDragEnd = { verticalDelta = 0f })
+                    }.pointerInput(current.settings, current.locked, current.positionMs, current.durationMs) {
+                        var scrubStart = 0L
+                        var scrubDelta = 0L
+                        detectHorizontalDragGestures(onDragStart = { scrubStart = current.positionMs; scrubDelta = 0L }, onHorizontalDrag = { change, amount ->
+                            change.consume(); scrubDelta += (amount / size.width.toFloat() * current.durationMs.toFloat()).toLong()
+                            val target = (scrubStart + scrubDelta).coerceIn(0L, current.durationMs.coerceAtLeast(0L))
+                            vm.dispatch(PlayerEvent.SeekTo(target)); vm.dispatch(PlayerEvent.Notify("${formatPlayerTime(target)}  (${if (scrubDelta >= 0) "+" else ""}${formatPlayerTime(scrubDelta.absoluteValue)})"))
+                        })
                     }.pointerInput(current.settings, current.locked) {
                         detectTapGestures(onDoubleTap = { point ->
-                            if (!current.locked && current.settings.doubleTapSeek) vm.dispatch(PlayerEvent.SeekBy(if (point.x < size.width / 2) -current.settings.doubleTapSeekMs.toLong() else current.settings.doubleTapSeekMs.toLong()))
+                            if (!current.locked && current.settings.doubleTapSeek) {
+                                if (point.x in (size.width * .33f)..(size.width * .67f)) { vm.dispatch(PlayerEvent.TogglePlay); vm.dispatch(PlayerEvent.Notify(if (current.playing) "إيقاف مؤقت" else "تشغيل")) }
+                                else vm.dispatch(PlayerEvent.SeekBy(if (point.x < size.width / 2) -current.settings.doubleTapSeekMs.toLong() else current.settings.doubleTapSeekMs.toLong()))
+                            }
                         }, onLongPress = { if (!current.locked && current.settings.longPressSpeed) { gestureSpeed = true; vm.dispatch(PlayerEvent.SetSpeed(current.settings.longPressSpeedValue)) } }, onPress = {
                             val originalSpeed = current.speed
                             if (!current.locked) { try { awaitRelease() } finally { if (gestureSpeed) { gestureSpeed = false; vm.dispatch(PlayerEvent.SetSpeed(originalSpeed)) } } }
@@ -167,7 +188,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                 if (current.controlsVisible && !locked) PlayerControls(current, queue, vm, onBack, subtitlePicker, playerView)
                 if (locked) IconButton({ vm.dispatch(PlayerEvent.Unlock) }, Modifier.align(Alignment.Center).background(PlayerBlack, RoundedCornerShape(50))) { Icon(Icons.Default.LockOpen, stringResource(R.string.player_unlock), tint = Color.White) }
                 current.message?.let { Text(it, Modifier.align(Alignment.Center).background(PlayerBlack, RoundedCornerShape(8.dp)).padding(12.dp), color = Color.White) }
-                if (gestureSpeed) Text("${current.settings.longPressSpeedValue}×", Modifier.align(Alignment.Center).background(PlayerBlack, RoundedCornerShape(12.dp)).padding(20.dp), color = Color.White, style = MaterialTheme.typography.headlineLarge)
+                if (gestureSpeed) Text("${current.settings.longPressSpeedValue}×", Modifier.align(Alignment.TopCenter).padding(top = 56.dp).background(PlayerBlack, RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 10.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -205,9 +226,11 @@ private fun PlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Playe
         Column(Modifier.fillMaxWidth().background(PlayerBlack).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 10.dp, vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(formatPlayerTime(s.positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                Slider(value = if (s.durationMs > 0) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
-                    onValueChange = { if (s.durationMs > 0) vm.dispatch(PlayerEvent.SeekTo((it * s.durationMs).toLong())) }, modifier = Modifier.weight(1f).semantics { contentDescription = context.getString(R.string.player_timeline) },
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFFFF8A00), activeTrackColor = Color(0xFFFF8A00)))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Slider(value = if (s.durationMs > 0) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
+                        onValueChange = { if (s.durationMs > 0) vm.dispatch(PlayerEvent.SeekTo((it * s.durationMs).toLong())) }, modifier = Modifier.weight(1f).semantics { contentDescription = context.getString(R.string.player_timeline) },
+                        colors = SliderDefaults.colors(thumbColor = Color(0xFFFF6D00), activeTrackColor = Color(0xFFFF6D00)))
+                }
                 Text(formatPlayerTime(s.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -307,7 +330,7 @@ private fun PlayerSheetContent(s: PlayerUiState.Ready, queue: List<Video>, vm: P
                 Text(stringResource(R.string.player_setting_seek_interval, s.settings.doubleTapSeekMs / 1000), color = Color.White)
                 Slider(value = doubleTap, onValueChange = { doubleTap = it }, onValueChangeFinished = { vm.dispatch(PlayerEvent.SetDoubleTapInterval(doubleTap.roundToInt())) }, valueRange = 1_000f..60_000f, steps = 58)
                 Text(stringResource(R.string.player_setting_press_speed, s.settings.longPressSpeedValue), color = Color.White)
-                Slider(value = pressSpeed, onValueChange = { pressSpeed = it }, onValueChangeFinished = { vm.dispatch(PlayerEvent.SetLongPressSpeed(pressSpeed)) }, valueRange = 1.25f..4f, steps = 10)
+                Slider(value = pressSpeed, onValueChange = { pressSpeed = it }, onValueChangeFinished = { vm.dispatch(PlayerEvent.SetLongPressSpeed(pressSpeed)) }, valueRange = 2f..3f, steps = 10)
                 Text(stringResource(R.string.player_setting_seek_step, (seekStep / 1000).roundToInt()), color = Color.White)
                 Slider(value = seekStep, onValueChange = { seekStep = it }, onValueChangeFinished = { vm.dispatch(PlayerEvent.SetSeekStep(seekStep.roundToInt())) }, valueRange = 1_000f..60_000f, steps = 58)
                 TextButton({ confirmReset = true }) { Text(stringResource(R.string.player_reset_settings)) }
