@@ -107,7 +107,9 @@ class MainActivity : ComponentActivity() {
                 Page.SETTINGS -> Settings(prefs, { prefs = it }, theme, { theme = it }, accent, { accent = it }, { page = Page.HOME })
                 Page.PLAYER -> {
                     val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
-                    playerVideo?.let { Page9PlayerScreen(it, videos) { page = Page.HOME } }
+                    playerVideo?.let {
+                        Page9PlayerScreen(video = it, queue = videos, onBack = { page = Page.HOME })
+                    }
                 }
             }
         }
