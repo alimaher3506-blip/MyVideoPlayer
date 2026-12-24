@@ -62,7 +62,8 @@ import kotlin.math.roundToInt
 
 private val PlayerBlack = Color(0xD9000000)
 
-@OptIn(UnstableApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@UnstableApi
 @Composable
 fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: PlayerViewModel = viewModel()) {
     val context = LocalContext.current
@@ -172,7 +173,8 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@UnstableApi
 @Composable
 private fun PlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, onBack: () -> Unit, subtitlePicker: androidx.activity.result.ActivityResultLauncher<Array<String>>, playerView: PlayerView?) {
     val context = LocalContext.current
@@ -226,7 +228,7 @@ private fun PlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Playe
     }
 }
 
-@OptIn(UnstableApi::class)
+@UnstableApi
 @Composable
 private fun PlayerSheetContent(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, subtitlePicker: androidx.activity.result.ActivityResultLauncher<Array<String>>, playerView: PlayerView?) {
     val player = vm.mediaPlayer() ?: return
