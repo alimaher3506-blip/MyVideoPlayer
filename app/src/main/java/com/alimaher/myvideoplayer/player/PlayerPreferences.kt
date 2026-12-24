@@ -78,13 +78,13 @@ class PlayerPreferencesRepository(private val context: Context) {
     private val defaults = PlayerSettings()
     private val homePrefsKey = stringPreferencesKey("home_prefs")
     private val themeKey = intPreferencesKey("app_theme")
+    private val safePreferences = context.playerDataStore.data.catch { error ->
+        if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw error
+    }
     val homePreferences: Flow<String> = safePreferences.map { it[homePrefsKey] ?: "" }
     val theme: Flow<Int> = safePreferences.map { it[themeKey] ?: 0 }
     suspend fun saveHomePreferences(value: String) { context.playerDataStore.edit { it[homePrefsKey] = value } }
     suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 3) } }
-    private val safePreferences = context.playerDataStore.data.catch { error ->
-        if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw error
-    }
 
     val settings: Flow<PlayerSettings> = safePreferences.map { p ->
         PlayerSettings(

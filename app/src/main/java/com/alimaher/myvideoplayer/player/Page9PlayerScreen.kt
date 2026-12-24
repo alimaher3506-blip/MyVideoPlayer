@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -72,7 +73,8 @@ private val PlayerBlack = Color(0xD9000000)
 fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: PlayerViewModel = viewModel()) {
     val context = LocalContext.current
     val activity = context as? android.app.Activity
-    DisposableEffect(activity) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(activity, lifecycleOwner) {
         val window = activity?.window
         val oldStatus = window?.statusBarColor
         val oldNavigation = window?.navigationBarColor
@@ -85,11 +87,11 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
             WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        val lifecycle = activity?.lifecycle
+        val lifecycle = lifecycleOwner.lifecycle
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.stopForLifecycle() }
-        lifecycle?.addObserver(observer)
+        lifecycle.addObserver(observer)
         onDispose {
-            lifecycle?.removeObserver(observer)
+            lifecycle.removeObserver(observer)
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, true)
                 if (oldStatus != null) window.statusBarColor = oldStatus

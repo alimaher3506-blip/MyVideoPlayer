@@ -52,7 +52,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.ImageLoader
-import coil.video.VideoFrameDecoder
+import coil.decode.VideoFrameDecoder
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerUseCases
 import kotlinx.coroutines.launch
