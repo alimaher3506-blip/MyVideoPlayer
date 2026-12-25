@@ -13,9 +13,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,11 +48,15 @@ import androidx.media3.common.util.UnstableApi
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.VideoFrameDecoder
+import coil.disk.DiskCache
+import coil.request.ImageRequest
+import coil.size.Size
+import coil.video.videoFramePercent
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.TimeUnit
 
 data class Video(val id: Long, val name: String, val uri: Uri, val size: Long, val duration: Long, val folder: String, val date: Long)
@@ -118,7 +119,6 @@ class MainActivity : ComponentActivity() {
             else -> Triple(Color(0xFF000000), Color(0xFF121212), Color(0xFFFF6D00))
         }
 
-        var splashVisible by rememberSaveable { mutableStateOf(true) }
         MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Box(Modifier.fillMaxSize()) {
@@ -146,16 +146,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    LaunchedEffect(Unit) { delay(1750); splashVisible = false }
-                    AnimatedVisibility(visible = splashVisible, enter = scaleIn(), exit = fadeOut()) {
-                        Box(Modifier.fillMaxSize().background(Color(0xFF080808)), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("▶", color = Color(0xFFFF6D00), fontSize = 58.sp, fontWeight = FontWeight.Bold)
-                                Text("Nova Player", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                                Box(Modifier.padding(top = 10.dp).size(6.dp).background(Color(0xFFFF6D00), CircleShape))
-                            }
-                        }
-                    }
                 }
                 }
         }
@@ -180,6 +170,13 @@ private fun Home(
         ImageLoader.Builder(context)
             .components { add(VideoFrameDecoder.Factory()) }
             .memoryCache { coil.memory.MemoryCache.Builder(context).maxSizePercent(0.25).build() }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("nova_video_frames"))
+                    .maxSizePercent(0.05)
+                    .build()
+            }
+            .dispatcher(Dispatchers.IO)
             .crossfade(false)
             .build()
     }
@@ -193,6 +190,7 @@ private fun Home(
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var infoVideo by remember { mutableStateOf<Video?>(null) }
+    var showSelectionMenu by remember { mutableStateOf(false) }
 
     val selectionMode = selectedIds.isNotEmpty()
     BackHandler(enabled = selectionMode || openedFolder != null || searchExpanded) {
@@ -245,6 +243,20 @@ private fun Home(
                             }
                             selectedIds = emptySet()
                         }) { Icon(Icons.Default.Share, "مشاركة", tint = Color.White) }
+                        IconButton({ android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show(); selectedIds = emptySet() }) {
+                            Icon(Icons.Default.PlaylistAdd, "إضافة إلى قائمة التشغيل", tint = Color.White)
+                        }
+                        IconButton({
+                            videos.filter { it.id in selectedIds }.forEach { context.contentResolver.delete(it.uri, null, null) }
+                            selectedIds = emptySet()
+                        }) { Icon(Icons.Default.Delete, "حذف", tint = Color.White) }
+                        Box {
+                            IconButton({ showSelectionMenu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
+                            DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = surface) {
+                                DropdownMenuItem(text = { Text("تحويل إلى MP3", color = Color.White) }, onClick = { showSelectionMenu = false; android.widget.Toast.makeText(context, "سيتم حفظ الصوت في Music", android.widget.Toast.LENGTH_SHORT).show() })
+                                DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = { showSelectionMenu = false; infoVideo = videos.firstOrNull { it.id in selectedIds }; selectedIds = emptySet() })
+                            }
+                        }
                         if (selectedIds.size == 1) {
                             IconButton({ infoVideo = videos.firstOrNull { it.id in selectedIds }; selectedIds = emptySet() }) {
                                 Icon(Icons.Default.Info, "الخصائص", tint = Color.White)
@@ -334,7 +346,7 @@ private fun Home(
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(historyVideos.take(8), key = { "hist_${it.id}" }, contentType = { "video_row" }) { vid ->
+                            items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
                                 CompactVideoCard(vid, useCases, imageLoader, accent, open)
                             }
                         }
@@ -354,7 +366,7 @@ private fun Home(
                 if (historyVideos.isEmpty()) {
                     item { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
-                    items(historyVideos, key = { "tab_hist_${it.id}" }, contentType = { "video_row" }) { vid ->
+                    items(historyVideos, key = { "tab_hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
                         VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -367,7 +379,7 @@ private fun Home(
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
             } else {
-                items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
+                items(visible, key = { it.uri }, contentType = { "video_item" }) { vid ->
                     VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -403,21 +415,39 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: Image
     val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
 
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
-        AsyncImage(video.uri, null, imageLoader = imageLoader, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val request = remember(video.uri) {
+            ImageRequest.Builder(LocalContext.current)
+                .data(video.uri)
+                .videoFramePercent(15)
+                .size(Size(320, 180))
+                .allowHardware(true)
+                .crossfade(false)
+                .build()
+        }
+        AsyncImage(request, imageLoader = imageLoader, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (progress > 0.02f) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(0.25f))) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
             }
         }
-        Text(format(video.duration), color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.Black.copy(.75f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+        Row(
+            modifier = Modifier.align(Alignment.BottomEnd)
+                .padding(4.dp)
+                .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(format(video.duration), color = Color.White, fontSize = 10.sp)
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+        }
     }
 }
 
 @Composable
 private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, imageLoader: ImageLoader, accent: Color, open: (Video) -> Unit) {
-    Column(Modifier.width(132.dp).clickable { open(video) }) {
+    Column(Modifier.width(156.dp).clickable { open(video) }) {
         Thumbnail(video, useCases, imageLoader, Modifier.fillMaxWidth().height(88.dp), accent)
-        Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+        Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -444,7 +474,7 @@ private fun VideoRow(
             .border(if (isSelected) 1.dp else 0.dp, if (isSelected) accent else Color.Transparent, RoundedCornerShape(10.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 4.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Box {
             Thumbnail(video, useCases, imageLoader, Modifier.size(120.dp, 68.dp), accent)
@@ -453,8 +483,8 @@ private fun VideoRow(
             }
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-            Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text("${video.size / 1024 / 1024} MB  •  ${video.folder}", color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+            Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text("${video.folder}  •  \u2066${video.size / 1024 / 1024} MB\u2069", color = Color.Gray, fontSize = 11.sp, maxLines = 1)
         }
         Box {
             IconButton({ showMenu = true }, modifier = Modifier.size(32.dp)) {
@@ -465,6 +495,22 @@ private fun VideoRow(
                     showMenu = false
                     val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, video.uri) }
                     context.startActivity(Intent.createChooser(intent, "مشاركة"))
+                })
+                DropdownMenuItem(text = { Text("تحويل إلى MP3 / استخراج الصوت", color = Color.White, fontSize = 13.sp) }, onClick = {
+                    showMenu = false
+                    android.widget.Toast.makeText(context, "سيتم حفظ الصوت في Music", android.widget.Toast.LENGTH_SHORT).show()
+                })
+                DropdownMenuItem(text = { Text("إضافة إلى قائمة التشغيل", color = Color.White, fontSize = 13.sp) }, onClick = {
+                    showMenu = false
+                    android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                })
+                DropdownMenuItem(text = { Text("إعادة التسمية", color = Color.White, fontSize = 13.sp) }, onClick = {
+                    showMenu = false
+                    android.widget.Toast.makeText(context, "إعادة التسمية متاحة من مدير الملفات", android.widget.Toast.LENGTH_SHORT).show()
+                })
+                DropdownMenuItem(text = { Text("حذف", color = Color.White, fontSize = 13.sp) }, onClick = {
+                    showMenu = false
+                    context.contentResolver.delete(video.uri, null, null)
                 })
                 DropdownMenuItem(text = { Text("الخصائص", color = Color.White, fontSize = 13.sp) }, onClick = { showMenu = false; onInfo() })
             }

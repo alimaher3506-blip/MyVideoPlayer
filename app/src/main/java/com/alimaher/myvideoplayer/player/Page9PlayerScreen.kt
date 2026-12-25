@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -138,6 +139,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
         }
     }
 
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (val current = state) {
             PlayerUiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.primary)
@@ -271,6 +273,14 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     )
                 }
 
+                IconButton(
+                    onClick = { vm.dispatch(PlayerEvent.CaptureFrame) },
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp)
+                        .size(42.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, "التقاط صورة", tint = Color.White, modifier = Modifier.size(21.dp))
+                }
+
                 AnimatedVisibility(
                     visible = current.controlsVisible && !current.locked,
                     enter = fadeIn(),
@@ -300,6 +310,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
             }
         }
     }
+    }
 }
 
 @Composable
@@ -323,6 +334,7 @@ private fun SideVerticalBar(icon: ImageVector, progress: Float, modifier: Modifi
 private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, onBack: () -> Unit) {
     var toolsExpanded by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
+    val context = LocalContext.current
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
@@ -337,11 +349,11 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                     Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Text(s.title, Modifier.weight(1f).padding(horizontal = 6.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
                 IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.QUEUE)) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.PlaylistPlay, "قائمة التشغيل", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -400,24 +412,23 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
             }
 
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ vm.dispatch(PlayerEvent.Lock) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Lock, "قفل", tint = Color.White, modifier = Modifier.size(20.dp))
+                IconButton({
+                    val next = when (s.aspectMode) { "fit" -> "fill"; "fill" -> "zoom"; else -> "fit" }
+                    vm.dispatch(PlayerEvent.SetAspect(next))
+                }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.AspectRatio, "نسبة العرض", tint = Color.White, modifier = Modifier.size(22.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ vm.dispatch(PlayerEvent.Previous) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                     IconButton({ vm.dispatch(PlayerEvent.SeekBy(-s.settings.seekStepMs.toLong())) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Replay10, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                    IconButton({ vm.dispatch(PlayerEvent.TogglePlay) }, modifier = Modifier.size(46.dp)) {
-                        Icon(if (s.playing) Icons.Default.PauseCircleFilled else Icons.Default.PlayCircleFilled, null, tint = accent, modifier = Modifier.size(44.dp))
+                    IconButton({ vm.dispatch(PlayerEvent.TogglePlay) }, modifier = Modifier.size(56.dp).border(2.dp, Color.White, CircleShape)) {
+                        Icon(if (s.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "تشغيل أو إيقاف", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     IconButton({ vm.dispatch(PlayerEvent.SeekBy(s.settings.seekStepMs.toLong())) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Forward10, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                     IconButton({ vm.dispatch(PlayerEvent.Next) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                 }
-                val aspectLabel = when (s.aspectMode) { "fill" -> "ملء"; "zoom" -> "تكبير"; else -> "ملاءمة" }
-                TextButton({
-                    val next = when (s.aspectMode) { "fit" -> "fill"; "fill" -> "zoom"; else -> "fit" }
-                    vm.dispatch(PlayerEvent.SetAspect(next))
-                }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text(aspectLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                IconButton({ vm.dispatch(PlayerEvent.Lock) }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Lock, "قفل", tint = Color.White, modifier = Modifier.size(21.dp))
                 }
             }
         }
@@ -446,7 +457,23 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                             Text("نهاية الفيديو الحالي", color = Color.White, modifier = Modifier.fillMaxWidth())
                         }
                     }
-                    else -> item {
+                    PlayerSheet.MENU -> item {
+                        Text("إجراءات الفيديو", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                        listOf("تحويل إلى MP3 / استخراج الصوت", "إضافة إلى قائمة التشغيل", "مشاركة", "إعادة التسمية", "حذف", "الخصائص").forEach { action ->
+                            TextButton({
+                                if (action == "مشاركة") {
+                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "video/*"; putExtra(android.content.Intent.EXTRA_STREAM, s.uri) }
+                                    context.startActivity(android.content.Intent.createChooser(intent, "مشاركة"))
+                                } else if (action == "حذف") {
+                                    context.contentResolver.delete(s.uri, null, null)
+                                } else {
+                                    android.widget.Toast.makeText(context, action, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                vm.dispatch(PlayerEvent.SetSheet(null))
+                            }, Modifier.fillMaxWidth()) { Text(action, color = Color.White, modifier = Modifier.fillMaxWidth()) }
+                        }
+                    }
+                    PlayerSheet.QUEUE -> item {
                         Text("قائمة التشغيل", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                         queue.forEach { vid ->
                             TextButton({ vm.dispatch(PlayerEvent.Open(vid.uri, vid.name)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
@@ -454,6 +481,7 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                             }
                         }
                     }
+                    else -> item { Text("لا توجد خيارات إضافية", color = Color.White) }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
@@ -464,14 +492,12 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
 @Composable
 private fun CircleTool(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val tint = if (selected) MaterialTheme.colorScheme.primary else Color.White
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp)
+    Box(
+        modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick)
+            .background(Color.White.copy(0.14f)),
+        contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(30.dp).background(Color.White.copy(0.14f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(16.dp))
-        }
-        Text(label, color = tint, fontSize = 9.sp, maxLines = 1)
+        Icon(icon, label, tint = tint, modifier = Modifier.size(19.dp))
     }
 }
 
