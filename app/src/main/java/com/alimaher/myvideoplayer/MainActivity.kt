@@ -13,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,8 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,6 +55,7 @@ import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
 data class Video(val id: Long, val name: String, val uri: Uri, val size: Long, val duration: Long, val folder: String, val date: Long)
@@ -110,14 +112,16 @@ class MainActivity : ComponentActivity() {
         }
 
         val (bgColor, surfaceColor, accentColor) = when (theme) {
-            1 -> Triple(Color(0xFF121212), Color(0xFF1E1E1E), Color(0xFFFF6D00))
-            2 -> Triple(Color(0xFF071120), Color(0xFF102038), Color(0xFF00ACC1))
-            3 -> Triple(Color(0xFF140720), Color(0xFF221034), Color(0xFFE91E63))
+            1 -> Triple(Color(0xFF2A184A), Color(0xFF3A2263), Color(0xFFA675F5))
+            2 -> Triple(Color(0xFF121212), Color(0xFF1E1E1E), Color(0xFFFF6D00))
+            3 -> Triple(Color(0xFF071120), Color(0xFF102038), Color(0xFF00ACC1))
             else -> Triple(Color(0xFF000000), Color(0xFF121212), Color(0xFFFF6D00))
         }
 
+        var splashVisible by rememberSaveable { mutableStateOf(true) }
         MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(Modifier.fillMaxSize()) {
                 when (page) {
                     Page.HOME -> Home(
                         videos = videos,
@@ -138,11 +142,22 @@ class MainActivity : ComponentActivity() {
                     Page.PLAYER -> {
                         val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
                         playerVideo?.let {
-                            Page9PlayerScreen(video = it, queue = videos, onBack = { page = Page.HOME })
+                                Page9PlayerScreen(video = it, queue = videos, onBack = { page = Page.HOME })
+                            }
+                        }
+                    }
+                    LaunchedEffect(Unit) { delay(1750); splashVisible = false }
+                    AnimatedVisibility(visible = splashVisible, enter = scaleIn(), exit = fadeOut()) {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF080808)), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("▶", color = Color(0xFFFF6D00), fontSize = 58.sp, fontWeight = FontWeight.Bold)
+                                Text("Nova Player", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                                Box(Modifier.padding(top = 10.dp).size(6.dp).background(Color(0xFFFF6D00), CircleShape))
+                            }
                         }
                     }
                 }
-            }
+                }
         }
     }
 }
@@ -161,6 +176,13 @@ private fun Home(
     surface: Color
 ) {
     val context = LocalContext.current
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .components { add(VideoFrameDecoder.Factory()) }
+            .memoryCache { coil.memory.MemoryCache.Builder(context).maxSizePercent(0.25).build() }
+            .crossfade(false)
+            .build()
+    }
     val haptics = LocalHapticFeedback.current
     var tab by remember { mutableStateOf(HomeTab.VIDEOS) }
     var searchExpanded by remember { mutableStateOf(false) }
@@ -236,7 +258,7 @@ private fun Home(
                     title = {
                         if (openedFolder != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton({ openedFolder = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White) }
+                                IconButton({ openedFolder = null }) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) }
                                 Text(openedFolder!!, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         } else if (searchExpanded) {
@@ -258,7 +280,7 @@ private fun Home(
                             IconButton({ searchExpanded = true }) { Icon(Icons.Default.Search, "بحث", tint = Color.White) }
                         }
                         Box {
-                            IconButton({ showSortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "ترتيب", tint = Color.White) }
+                            IconButton({ showSortMenu = true }) { Icon(Icons.Default.Sort, "ترتيب", tint = Color.White) }
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = surface) {
                                 SortOption.entries.forEach { opt ->
                                     DropdownMenuItem(
@@ -312,8 +334,8 @@ private fun Home(
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(historyVideos.take(8), key = { "hist_${it.id}" }) { vid ->
-                                CompactVideoCard(vid, useCases, accent, open)
+                            items(historyVideos.take(8), key = { "hist_${it.id}" }, contentType = { "video_row" }) { vid ->
+                                CompactVideoCard(vid, useCases, imageLoader, accent, open)
                             }
                         }
                     }
@@ -332,8 +354,8 @@ private fun Home(
                 if (historyVideos.isEmpty()) {
                     item { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
-                    items(historyVideos, key = { "tab_hist_${it.id}" }) { vid ->
-                        VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
+                    items(historyVideos, key = { "tab_hist_${it.id}" }, contentType = { "video_row" }) { vid ->
+                        VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                             onInfo = { infoVideo = vid }
@@ -341,12 +363,12 @@ private fun Home(
                     }
                 }
             } else if (tab == HomeTab.FOLDERS && openedFolder == null) {
-                items(videos.groupBy { it.folder }.toList()) { (folder, items) ->
+                items(videos.groupBy { it.folder }.toList(), key = { "folder_${it.first}" }, contentType = { "folder_row" }) { (folder, items) ->
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
             } else {
-                items(visible, key = { it.id }) { vid ->
-                    VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
+                items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
+                    VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                         onInfo = { infoVideo = vid }
@@ -376,14 +398,12 @@ private fun Home(
 }
 
 @Composable
-private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier = Modifier, accent: Color) {
-    val context = LocalContext.current
-    val loader = remember(context) { ImageLoader.Builder(context).components { add(VideoFrameDecoder.Factory()) }.build() }
+private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: ImageLoader, modifier: Modifier = Modifier, accent: Color) {
     val saved by useCases.loadResume(video.uri.toString()).collectAsState(initial = null)
     val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
 
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
-        AsyncImage(video.uri, null, imageLoader = loader, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        AsyncImage(video.uri, null, imageLoader = imageLoader, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (progress > 0.02f) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(0.25f))) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
@@ -394,9 +414,9 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
 }
 
 @Composable
-private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, open: (Video) -> Unit) {
+private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, imageLoader: ImageLoader, accent: Color, open: (Video) -> Unit) {
     Column(Modifier.width(132.dp).clickable { open(video) }) {
-        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(74.dp), accent)
+        Thumbnail(video, useCases, imageLoader, Modifier.fillMaxWidth().height(88.dp), accent)
         Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
@@ -406,6 +426,7 @@ private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Col
 private fun VideoRow(
     video: Video,
     useCases: PlayerUseCases,
+    imageLoader: ImageLoader,
     accent: Color,
     surface: Color,
     isSelected: Boolean,
@@ -426,7 +447,7 @@ private fun VideoRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Thumbnail(video, useCases, Modifier.size(94.dp, 53.dp), accent)
+            Thumbnail(video, useCases, imageLoader, Modifier.size(120.dp, 68.dp), accent)
             if (isSelected) {
                 Icon(Icons.Default.CheckCircle, null, tint = accent, modifier = Modifier.align(Alignment.TopStart).padding(3.dp).size(18.dp).background(Color.Black, CircleShape))
             }
@@ -490,7 +511,7 @@ private fun Settings(
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = bg),
                 title = { Text("الإعدادات والمظهر", fontSize = 18.sp) },
-                navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White) } }
+                navigationIcon = { IconButton(back) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) } }
             )
         }
     ) { pad ->

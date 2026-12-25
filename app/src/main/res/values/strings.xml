@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">NovaPlayer</string>
+    <string name="app_name">Nova Player</string>
     <string name="search_videos">Search videos</string>
     <string name="videos">Videos</string>
     <string name="folders">Folders</string>
@@ -22,7 +22,7 @@
     <string name="player_tracks">Quality and tracks</string>
     <string name="player_queue">Queue</string>
     <string name="player_capture">Capture</string>
-    <string name="player_capture_saved">Frame saved to Pictures / NovaPlayer</string>
+    <string name="player_capture_saved">Frame saved to Pictures / Nova Player</string>
     <string name="player_capture_os_fallback">Capture unavailable: the video surface, FLAG_SECURE, or OS version may prevent it.</string>
     <string name="player_fixed_volume">System controls or fixes the volume level on this device.</string>
     <string name="player_disabled">This behavior is disabled in player settings.</string>
@@ -103,4 +103,9 @@
     <string name="player_ab_order_error">Marker B must be after marker A.</string>
     <string name="player_ab_set_a">Marker A set.</string>
     <string name="player_ab_set_b">Marker B set.</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_sleep_current">End of current video</string>
+    <string name="player_remaining_time">Remaining time</string>
+    <string name="player_live_clock">Live clock</string>
 </resources>

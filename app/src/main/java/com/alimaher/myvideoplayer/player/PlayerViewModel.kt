@@ -34,18 +34,19 @@ sealed interface PlayerUiState {
         val durationMs: Long = 0, val bufferedMs: Long = 0, val controlsVisible: Boolean = true,
         val locked: Boolean = false, val speed: Float = 1f, val aspectMode: String = "fit",
         val muted: Boolean = false, val nightDim: Float = 0f, val mirror: Boolean = false,
-        val orientationLocked: Boolean = false, val brightness: Float = 0.5f, val volume: Float = 0.5f,
+        val orientationLocked: Boolean = false, val orientationMode: Int = 0, val brightness: Float = 0.5f, val volume: Float = 0.5f,
         val sheet: PlayerSheet? = null, val loopA: Long? = null, val loopB: Long? = null,
-        val message: String? = null, val settings: PlayerSettings = PlayerSettings()
+        val message: String? = null, val sleepTimerRemainingMs: Long? = null,
+        val settings: PlayerSettings = PlayerSettings()
     ) : PlayerUiState
 }
 
-enum class PlayerSheet { MENU, QUEUE, SUBTITLES, TRACKS, SPEED, ASPECT, SETTINGS, EQUALIZER, FILE_INFO }
+enum class PlayerSheet { MENU, QUEUE, SUBTITLES, TRACKS, SPEED, SLEEP, ASPECT, SETTINGS, EQUALIZER, FILE_INFO }
 sealed interface PlayerEffect {
     data class Toast(val text: String) : PlayerEffect
     data object RequestPip : PlayerEffect
     data object MoveToBackground : PlayerEffect
-    data class SetOrientation(val landscape: Boolean) : PlayerEffect
+    data class SetOrientation(val mode: Int) : PlayerEffect
     data class SetWindowBrightness(val value: Float) : PlayerEffect
     data class SetSystemVolume(val value: Float) : PlayerEffect
 }
@@ -59,6 +60,7 @@ sealed interface PlayerEvent {
     data class SetAspect(val mode: String) : PlayerEvent; data class SetSheet(val sheet: PlayerSheet?) : PlayerEvent; data class ToggleSetting(val name: String, val value: Boolean) : PlayerEvent
     data class SetNight(val value: Float) : PlayerEvent; data class SetMirror(val value: Boolean) : PlayerEvent; data class SetBrightness(val value: Float) : PlayerEvent; data class SetVolume(val value: Float) : PlayerEvent
     data class SetTimeout(val valueMs: Int) : PlayerEvent; data class SetDoubleTapInterval(val valueMs: Int) : PlayerEvent; data class SetLongPressSpeed(val value: Float) : PlayerEvent; data class SetSeekStep(val valueMs: Int) : PlayerEvent; data class SetNightDimAmount(val value: Float) : PlayerEvent
+    data class SetSleepTimer(val valueMs: Long) : PlayerEvent
     data class SetEqualizerBand(val band: Short, val level: Short) : PlayerEvent; data class ReplaceMedia(val mediaItem: MediaItem) : PlayerEvent; data class Notify(val message: String) : PlayerEvent
     data object MarkLoop : PlayerEvent; data object ClearLoop : PlayerEvent; data object ToggleMute : PlayerEvent; data object ToggleRepeat : PlayerEvent; data object TogglePip : PlayerEvent; data object ToggleBackground : PlayerEvent; data object ToggleOrientation : PlayerEvent; data object CaptureFrame : PlayerEvent; data object Cast : PlayerEvent; data object ResetSettings : PlayerEvent
 }
@@ -80,6 +82,7 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
     private var positionRunnable: Runnable? = null
     private var lastResumeWriteMs = 0L
     private var backgroundPlaybackRequested = false
+    private var sleepTimerRunnable: Runnable? = null
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) { syncFromPlayer(player) }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -132,9 +135,10 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
             is PlayerEvent.SetBrightness -> { val v = event.value.coerceIn(.05f, 1f); ready()?.let { setState(it.copy(brightness = v)) }; _effects.tryEmit(PlayerEffect.SetWindowBrightness(v)) }
             is PlayerEvent.SetVolume -> { val v = event.value.coerceIn(0f, 1f); controller?.volume = 1f; ready()?.let { setState(it.copy(volume = v, muted = false)) }; _effects.tryEmit(PlayerEffect.SetSystemVolume(v)) }
             is PlayerEvent.SetTimeout -> updateNumeric { it.copy(controlsTimeoutMs = event.valueMs) }; is PlayerEvent.SetDoubleTapInterval -> updateNumeric { it.copy(doubleTapSeekMs = event.valueMs) }; is PlayerEvent.SetLongPressSpeed -> updateNumeric { it.copy(longPressSpeedValue = event.value.coerceIn(2f, 3f)) }; is PlayerEvent.SetSeekStep -> updateNumeric { it.copy(seekStepMs = event.valueMs) }; is PlayerEvent.SetNightDimAmount -> updateNumeric { it.copy(nightDimAmount = event.value) }
+            is PlayerEvent.SetSleepTimer -> setSleepTimer(event.valueMs)
             is PlayerEvent.ReplaceMedia -> controller?.let { it.setMediaItem(event.mediaItem, it.currentPosition); it.prepare(); it.play() }; is PlayerEvent.Notify -> feedback(event.message)
             PlayerEvent.MarkLoop -> markLoop(); PlayerEvent.ClearLoop -> ready()?.let { setState(it.copy(loopA = null, loopB = null)) }; PlayerEvent.ToggleMute -> { val s = ready() ?: return; controller?.volume = if (s.muted) 1f else 0f; setState(s.copy(muted = !s.muted)); showControls() }
-            PlayerEvent.ToggleRepeat -> { val e = !(ready()?.settings?.repeatEnabled ?: false); updateSetting("repeatEnabled", e) }; PlayerEvent.TogglePip -> _effects.tryEmit(PlayerEffect.RequestPip); PlayerEvent.ToggleBackground -> { backgroundPlaybackRequested = true; _effects.tryEmit(PlayerEffect.MoveToBackground) }; PlayerEvent.ToggleOrientation -> ready()?.let { _effects.tryEmit(PlayerEffect.SetOrientation(!it.orientationLocked)); setState(it.copy(orientationLocked = !it.orientationLocked)) }
+            PlayerEvent.ToggleRepeat -> { val e = !(ready()?.settings?.repeatEnabled ?: false); updateSetting("repeatEnabled", e) }; PlayerEvent.TogglePip -> _effects.tryEmit(PlayerEffect.RequestPip); PlayerEvent.ToggleBackground -> { backgroundPlaybackRequested = true; _effects.tryEmit(PlayerEffect.MoveToBackground) }; PlayerEvent.ToggleOrientation -> ready()?.let { val mode = (it.orientationMode + 1) % 3; _effects.tryEmit(PlayerEffect.SetOrientation(mode)); setState(it.copy(orientationMode = mode, orientationLocked = mode != 0)) }
             is PlayerEvent.SetEqualizerBand, PlayerEvent.CaptureFrame, PlayerEvent.Cast -> Unit; PlayerEvent.ResetSettings -> viewModelScope.launch(Dispatchers.IO) { useCases.resetSettings() }
         }
     }
@@ -145,6 +149,13 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
     private fun markLoop() { val s = ready() ?: return; if (s.loopA == null) setState(s.copy(loopA = s.positionMs)) else if (s.loopB == null) setState(s.copy(loopB = s.positionMs)) else setState(s.copy(loopA = null, loopB = null)); showControls() }
     private fun updateSetting(name: String, value: Boolean) { viewModelScope.launch(Dispatchers.IO) { val c = useCases.loadSettings(); useCases.updateSettings({ s -> when(name) { "autoHideControls" -> s.copy(autoHideControls=value); "doubleTapSeek" -> s.copy(doubleTapSeek=value); "edgeVolumeGesture" -> s.copy(edgeVolumeGesture=value); "edgeBrightnessGesture" -> s.copy(edgeBrightnessGesture=value); "longPressSpeed" -> s.copy(longPressSpeed=value); "backgroundPlaybackEnabled" -> s.copy(backgroundPlaybackEnabled=value); "repeatEnabled" -> s.copy(repeatEnabled=value); else -> s } }, c) } }
     private fun updateNumeric(change: (PlayerSettings) -> PlayerSettings) { viewModelScope.launch(Dispatchers.IO) { val c = useCases.loadSettings(); useCases.updateSettings(change, c) } }
+    private fun setSleepTimer(valueMs: Long) {
+        sleepTimerRunnable?.let(handler::removeCallbacks)
+        if (valueMs <= 0L) { ready()?.let { setState(it.copy(sleepTimerRemainingMs = null)) }; return }
+        ready()?.let { setState(it.copy(sleepTimerRemainingMs = valueMs)) }
+        sleepTimerRunnable = Runnable { controller?.pause(); ready()?.let { setState(it.copy(sleepTimerRemainingMs = null)) }; feedback("تم إيقاف التشغيل بواسطة مؤقت النوم") }
+        handler.postDelayed(sleepTimerRunnable!!, valueMs)
+    }
     private fun saveResume() { val uri=currentUri ?: return; val s=ready() ?: return; viewModelScope.launch(Dispatchers.IO) { useCases.saveResume(uri.toString(), SavedPlayback(s.positionMs, s.speed, s.aspectMode, s.brightness)) } }
     private fun ready() = _state.value as? PlayerUiState.Ready
     private fun mediaItemForVideo(v: Video)=MediaItem.Builder().setUri(v.uri).setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(v.name).build()).build()
@@ -156,5 +167,5 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
     fun feedbackForUi(message: String) = feedback(message)
     fun equalizerBands(): List<PlayerPlaybackService.AudioBand> = PlayerPlaybackService.readEqualizerBands()
     fun stopForLifecycle() { if (!backgroundPlaybackRequested) { saveResume(); controller?.pause(); controller?.release(); controller=null } }
-    override fun onCleared() { cancelAutoHide(); positionRunnable?.let(handler::removeCallbacks); saveResume(); controller?.release(); controller=null; super.onCleared() }
+    override fun onCleared() { cancelAutoHide(); positionRunnable?.let(handler::removeCallbacks); sleepTimerRunnable?.let(handler::removeCallbacks); saveResume(); controller?.release(); controller=null; super.onCleared() }
 }

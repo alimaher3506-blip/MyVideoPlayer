@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">نوفا بلاير</string>
+    <string name="app_name">Nova Player</string>
     <string name="search_videos">البحث عن فيديوهات</string>
     <string name="videos">الفيديوهات</string>
     <string name="folders">المجلدات</string>
@@ -22,7 +22,7 @@
     <string name="player_tracks">الجودة والمسارات</string>
     <string name="player_queue">قائمة التشغيل</string>
     <string name="player_capture">لقطة</string>
-    <string name="player_capture_saved">حُفظ الإطار في الصور / NovaPlayer</string>
+    <string name="player_capture_saved">حُفظ الإطار في الصور / Nova Player</string>
     <string name="player_capture_os_fallback">تعذر الالتقاط: قد يمنعه سطح الفيديو أو FLAG_SECURE أو إصدار النظام.</string>
     <string name="player_fixed_volume">يتحكم النظام بمستوى الصوت أو يثبّته لهذا الجهاز.</string>
     <string name="player_disabled">هذا السلوك معطل من إعدادات المشغل.</string>
@@ -103,4 +103,9 @@
     <string name="player_ab_order_error">يجب أن تكون علامة B بعد علامة A.</string>
     <string name="player_ab_set_a">تم تعيين علامة A.</string>
     <string name="player_ab_set_b">تم تعيين علامة B.</string>
+    <string name="player_sleep_timer">مؤقت النوم</string>
+    <string name="player_sleep_off">إيقاف</string>
+    <string name="player_sleep_current">نهاية الفيديو الحالي</string>
+    <string name="player_remaining_time">الوقت المتبقي</string>
+    <string name="player_live_clock">الساعة المباشرة</string>
 </resources>

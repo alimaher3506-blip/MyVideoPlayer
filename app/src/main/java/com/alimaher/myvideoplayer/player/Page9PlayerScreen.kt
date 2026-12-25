@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -71,6 +72,10 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
             window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
         }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.stopForLifecycle()
@@ -80,6 +85,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, true)
+                WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
                 if (oldStatus != null) window.statusBarColor = oldStatus
                 if (oldNav != null) window.navigationBarColor = oldNav
                 if (oldBrightness != null) window.attributes = window.attributes.apply { screenBrightness = oldBrightness }
@@ -117,7 +123,11 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     runCatching { activity.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
                 }
                 PlayerEffect.MoveToBackground -> activity?.moveTaskToBack(true)
-                is PlayerEffect.SetOrientation -> activity?.requestedOrientation = if (effect.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                is PlayerEffect.SetOrientation -> activity?.requestedOrientation = when (effect.mode) {
+                    1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    2 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                }
                 is PlayerEffect.SetWindowBrightness -> activity?.window?.attributes?.let { attrs -> attrs.screenBrightness = effect.value; activity.window.attributes = attrs }
                 is PlayerEffect.SetSystemVolume -> {
                     val audio = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
@@ -324,11 +334,14 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.dispatch(PlayerEvent.Back); onBack() }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Text(s.title, Modifier.weight(1f).padding(horizontal = 6.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.QUEUE)) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.PlaylistPlay, "قائمة التشغيل", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -340,7 +353,7 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                 CircleTool("${s.speed}×", Icons.Default.Speed, false) { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SPEED)) }
                 CircleTool("خلفية", Icons.Default.Headphones, false) { vm.dispatch(PlayerEvent.ToggleBackground) }
                 CircleTool("كتم", if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, s.muted) { vm.dispatch(PlayerEvent.ToggleMute) }
-                CircleTool("ليلي", Icons.Default.DarkMode, s.nightDim > 0f) { vm.dispatch(PlayerEvent.SetNight(if (s.nightDim > 0f) 0f else s.settings.nightDimAmount)) }
+                CircleTool("مؤقت", Icons.Default.Timer, s.sleepTimerRemainingMs != null) { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SLEEP)) }
                 IconButton(
                     onClick = { toolsExpanded = !toolsExpanded },
                     modifier = Modifier.size(30.dp).background(Color.White.copy(0.15f), CircleShape)
@@ -355,7 +368,7 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircleTool("تدوير", Icons.Default.ScreenRotation, s.orientationLocked) { vm.dispatch(PlayerEvent.ToggleOrientation) }
-                    CircleTool("مرآة", Icons.Default.Flip, s.mirror) { vm.dispatch(PlayerEvent.SetMirror(!s.mirror)) }
+                    CircleTool("ليلي", Icons.Default.DarkMode, s.nightDim > 0f) { vm.dispatch(PlayerEvent.SetNight(if (s.nightDim > 0f) 0f else s.settings.nightDimAmount)) }
                     CircleTool("نافذة", Icons.Default.PictureInPictureAlt, false) { vm.dispatch(PlayerEvent.TogglePip) }
                     CircleTool("تكرار", Icons.Default.Repeat, s.settings.repeatEnabled) { vm.dispatch(PlayerEvent.ToggleRepeat) }
                 }
@@ -376,16 +389,11 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                         value = if (s.durationMs > 0) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
                         onValueChange = { if (s.durationMs > 0) vm.dispatch(PlayerEvent.SeekTo((it * s.durationMs).toLong())) },
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp).height(24.dp),
-                        thumb = {
-                            Box(Modifier.size(14.dp).background(accent, CircleShape))
-                        },
-                        track = { sliderState ->
-                            SliderDefaults.Track(
-                                sliderState = sliderState,
-                                modifier = Modifier.height(3.dp),
-                                colors = SliderDefaults.colors(activeTrackColor = accent, inactiveTrackColor = Color.White.copy(0.3f))
-                            )
-                        }
+                        colors = SliderDefaults.colors(
+                            thumbColor = accent,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = Color.White.copy(0.3f)
+                        )
                     )
                     Text(formatTime(s.durationMs), color = Color.White, fontSize = 11.sp)
                 }
@@ -425,6 +433,17 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                             TextButton({ vm.dispatch(PlayerEvent.SetSpeed(v)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
                                 Text("${v}×", color = if (s.speed == v) accent else Color.White, modifier = Modifier.fillMaxWidth())
                             }
+                        }
+                    }
+                    PlayerSheet.SLEEP -> item {
+                        Text("مؤقت النوم", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                        listOf(0L to "إيقاف", 15L to "15 دقيقة", 30L to "30 دقيقة", 45L to "45 دقيقة", 60L to "60 دقيقة").forEach { (minutes, label) ->
+                            TextButton({ vm.dispatch(PlayerEvent.SetSleepTimer(minutes * 60_000L)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
+                                Text(label, color = Color.White, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        TextButton({ vm.dispatch(PlayerEvent.SetSleepTimer((s.durationMs - s.positionMs).coerceAtLeast(0L))); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
+                            Text("نهاية الفيديو الحالي", color = Color.White, modifier = Modifier.fillMaxWidth())
                         }
                     }
                     else -> item {
