@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.MyVideoPlayer" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/orange_accent</item>
+        <item name="android:navigationBarColor">#1C0F04</item>
+        <item name="android:statusBarColor">#1C0F04</item>
+        <item name="android:windowBackground">#1C0F04</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#1C0F04</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@null</item>
+    </style>
+</resources>

@@ -20,9 +20,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -39,13 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,6 +124,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
     var activeSideOsd by remember { mutableStateOf<String?>(null) }
     var osdTrigger by remember { mutableIntStateOf(0) }
     var seekDirection by remember { mutableIntStateOf(0) }
+    var seekChevronFrame by remember { mutableIntStateOf(0) }
     var seekTrigger by remember { mutableIntStateOf(0) }
     var playPulse by remember { mutableIntStateOf(0) }
     var showPlayPulse by remember { mutableStateOf(false) }
@@ -172,14 +169,19 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
 
     LaunchedEffect(seekTrigger) {
         if (seekDirection != 0) {
-            delay(450)
+            seekChevronFrame = 0
+            repeat(3) {
+                delay(80)
+                seekChevronFrame = it + 1
+            }
+            delay(500)
             seekDirection = 0
         }
     }
 
     LaunchedEffect(playPulse) {
         if (showPlayPulse) {
-            delay(160)
+            delay(220)
             showPlayPulse = false
         }
     }
@@ -321,75 +323,78 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                 )
 
                 if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "BRIGHTNESS") {
-                    SideVerticalBar(
+                    VolumeBrightnessPill(
                         icon = Icons.Default.BrightnessHigh,
                         progress = current.brightness,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
-                    SideVerticalBar(
+                    VolumeBrightnessPill(
                         icon = Icons.Default.VolumeUp,
                         progress = current.volume,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
                     )
                 }
 
                 if (!current.locked && !cleanCaptureInProgress && current.settings.showLiveClock) {
                     Text(
                         SimpleDateFormat("HH:mm", Locale.US).format(Date(clockTick)),
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 8.dp),
-                        color = Color(0xCCFFFFFF),
-                        fontSize = 11.sp,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(1.dp.value, 1.dp.value), 2.dp.value))
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 8.dp)
+                            .background(Color(0x66000000), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = Color.White,
+                        fontSize = 11.sp
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && current.settings.showRemainingTime) {
-                    Text(
-                        "-${formatTime((current.durationMs - current.positionMs).coerceAtLeast(0L))}",
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 8.dp),
-                        color = Color(0xCCFFFFFF),
-                        fontSize = 11.sp,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(1.dp.value, 1.dp.value), 2.dp.value))
+                    RemainingTimeBadge(
+                        durationMs = current.durationMs,
+                        vm = vm,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 8.dp)
                     )
                 }
 
                 AnimatedVisibility(
                     visible = !current.locked && !cleanCaptureInProgress && seekDirection != 0,
-                    enter = fadeIn(tween(120)),
-                    exit = fadeOut(tween(160)),
+                    enter = fadeIn(tween(350)),
+                    exit = fadeOut(tween(350)),
                     modifier = Modifier.align(if (seekDirection < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(horizontal = 35.dp)
+                        .padding(horizontal = 24.dp)
                 ) {
                     Column(
-                        Modifier.size(64.dp).background(Color(0x80000000), CircleShape),
+                        Modifier.width(76.dp).height(152.dp)
+                            .background(
+                                Color(0x33FFFFFF),
+                                if (seekDirection < 0) RoundedCornerShape(topEnd = 76.dp, bottomEnd = 76.dp)
+                                else RoundedCornerShape(topStart = 76.dp, bottomStart = 76.dp)
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            if (seekDirection < 0) Icons.Default.Replay10 else Icons.Default.Forward10,
-                            null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                        val chevron = if (seekDirection < 0) "«" else "»"
+                        Text(
+                            chevron.repeat(seekChevronFrame.coerceAtLeast(1)),
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                        Text(if (seekDirection < 0) "-10s" else "+10s", color = Color.White, fontSize = 11.sp)
+                        Text("10s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
                 AnimatedVisibility(
                     visible = !current.locked && !cleanCaptureInProgress && showPlayPulse,
-                    enter = fadeIn(tween(160)),
-                    exit = fadeOut(tween(160)),
+                    enter = fadeIn(tween(50)),
+                    exit = fadeOut(tween(220)),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
-                    Box(Modifier.size(56.dp).background(Color(0x80000000), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(
-                            if (current.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            null,
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+                    Icon(
+                        if (current.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(48.dp)
+                    )
                 }
 
                 if (!current.locked && !cleanCaptureInProgress) {
@@ -453,17 +458,24 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
 }
 
 @Composable
-private fun SideVerticalBar(icon: ImageVector, progress: Float, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.width(38.dp).height(165.dp).clip(RoundedCornerShape(19.dp)).background(Color.Black.copy(0.75f)).padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+private fun VolumeBrightnessPill(icon: ImageVector, progress: Float, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.width(210.dp).height(38.dp).clip(CircleShape)
+            .background(Color(0xB31C1C1E)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Box(Modifier.width(5.dp).height(95.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(0.25f))) {
-            Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).align(Alignment.BottomCenter).background(MaterialTheme.colorScheme.primary))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Box(
+            Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
+        ) {
+            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
         }
-        Text("${(progress * 100).roundToInt()}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(
+            String.format(Locale.US, "%.0f%%", progress.coerceIn(0f, 1f) * 100f),
+            color = Color.White,
+            fontSize = 13.sp
+        )
     }
 }
 
@@ -478,6 +490,9 @@ private fun XPlayerControls(
 ) {
     var toolsExpanded by remember { mutableStateOf(false) }
     var showSpeedDrawer by remember { mutableStateOf(false) }
+    var showPlaylist by remember { mutableStateOf(false) }
+    var reordering by remember { mutableStateOf(false) }
+    var playlist by remember(queue) { mutableStateOf(queue) }
     var backgroundActive by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
@@ -487,7 +502,7 @@ private fun XPlayerControls(
         )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(130.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x73000000))))
         )
 
         Row(
@@ -495,9 +510,9 @@ private fun XPlayerControls(
                 .padding(top = 28.dp, start = 12.dp, end = 12.dp).height(48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PlayerIcon(Icons.Default.MoreVert, 22, "المزيد", Modifier.noRippleClickable { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) })
+            PlayerIcon(Icons.Default.MoreVert, 28, "المزيد", Modifier.size(42.dp).noRippleClickable { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) })
             Spacer(Modifier.width(10.dp))
-            PlayerIcon(Icons.Default.PlaylistPlay, 24, "قائمة التشغيل", Modifier.noRippleClickable { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.QUEUE)) })
+            PlayerIcon(Icons.Default.PlaylistPlay, 28, "قائمة التشغيل", Modifier.size(42.dp).noRippleClickable { showPlaylist = true })
             Text(
                 s.title,
                 Modifier.weight(1f).padding(horizontal = 12.dp),
@@ -517,61 +532,48 @@ private fun XPlayerControls(
         }
 
         Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 14.dp),
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 80.dp, start = 14.dp, end = 14.dp).height(38.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            ToolCircle(onClick = { toolsExpanded = !toolsExpanded }, size = 28) {
+                Icon(Icons.Default.ChevronLeft, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.weight(1f))
             AnimatedVisibility(visible = toolsExpanded) {
                 ToolCircle(onClick = onCleanScreenshot) {
                     Icon(Icons.Default.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(19.dp))
                 }
             }
+            ValuePill(
+                label = speedLabel(s.speed),
+                selected = s.speed != 1.0f,
+                onClick = { showSpeedDrawer = true }
+            )
+            SleepTimerPill(s, vm)
             AnimatedVisibility(visible = toolsExpanded) {
-                ToolCircle(onClick = { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SLEEP)) }) {
-                    Icon(Icons.Default.Timer, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
+                    Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(19.dp))
                 }
             }
-            ToolCircle(onClick = { toolsExpanded = !toolsExpanded }) {
-                Icon(Icons.Default.ChevronLeft, null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            ToolCircle(onClick = { showSpeedDrawer = true }) {
-                Text(speedLabel(s.speed), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
-                Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) Color(0xFF8C61FF) else Color.White, modifier = Modifier.size(19.dp))
-            }
-            ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
-                Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
-            }
-            ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
-                val orientationIcon = when (s.orientationMode) {
-                    1 -> Icons.Default.ScreenLockLandscape
-                    2 -> Icons.Default.ScreenLockPortrait
-                    else -> Icons.Default.ScreenRotation
+            AnimatedVisibility(visible = toolsExpanded) {
+                ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
+                    Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
                 }
-                Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            AnimatedVisibility(visible = toolsExpanded) {
+                ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
+                    val orientationIcon = when (s.orientationMode) {
+                        1 -> Icons.Default.ScreenLockLandscape
+                        2 -> Icons.Default.ScreenLockPortrait
+                        else -> Icons.Default.ScreenRotation
+                    }
+                    Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                }
             }
         }
 
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 70.dp).height(28.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(formatTime(s.positionMs), Modifier.width(46.dp), color = Color.White, fontSize = 12.sp, maxLines = 1)
-            CanvasSeekBar(
-                progress = if (s.durationMs > 0L) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
-                onSeek = { fraction -> if (s.durationMs > 0L) vm.dispatch(PlayerEvent.SeekTo((fraction * s.durationMs).toLong())) },
-                modifier = Modifier.weight(1f).height(28.dp)
-            )
-            Text(
-                "-${formatTime((s.durationMs - s.positionMs).coerceAtLeast(0L))}",
-                Modifier.width(52.dp),
-                color = Color.White,
-                fontSize = 12.sp,
-                textAlign = TextAlign.End,
-                maxLines = 1
-            )
-        }
+        BottomSeekbar(s, vm, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 70.dp))
 
         BoxWithConstraints(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp).padding(bottom = 10.dp)
@@ -643,21 +645,119 @@ private fun XPlayerControls(
                             ) {
                                 Text(label, color = Color.White, fontSize = 12.sp)
                             }
+
                         }
                     }
                     if (row.first() != 1.5f) Spacer(Modifier.height(10.dp))
                 }
             }
         }
+
+        PlaylistDrawer(
+            visible = showPlaylist,
+            playlist = playlist,
+            reordering = reordering,
+            onReorderingChange = { reordering = it },
+            onDismiss = { showPlaylist = false },
+            onPlaylistChanged = { next ->
+                playlist = next
+                vm.dispatch(PlayerEvent.SetQueue(next, s.uri.toString()))
+            },
+            current = s,
+            vm = vm
+        )
     }
 
     PlayerSheets(s, queue, vm)
 }
 
 @Composable
-private fun ToolCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun PlaylistDrawer(
+    visible: Boolean,
+    playlist: List<Video>,
+    reordering: Boolean,
+    onReorderingChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onPlaylistChanged: (List<Video>) -> Unit,
+    current: PlayerUiState.Ready,
+    vm: PlayerViewModel
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally { -it } + fadeIn(tween(180)),
+        exit = slideOutHorizontally { -it } + fadeOut(tween(150)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(onClick = onDismiss)) {
+            Column(
+                Modifier.width(310.dp).fillMaxHeight()
+                    .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                    .background(Color(0xCC121214))
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("قائمة التشغيل", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("${playlist.size} فيديو", color = Color.LightGray, fontSize = 12.sp)
+                    IconButton(onClick = { vm.dispatch(PlayerEvent.ToggleRepeat) }) {
+                        Icon(Icons.Default.Repeat, "تكرار", tint = if (current.settings.repeatEnabled) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, "إغلاق", tint = Color.White)
+                    }
+                }
+                LazyColumn {
+                    items(playlist, key = { it.id }, contentType = { "video" }) { item ->
+                        val active = item.uri == current.uri
+                        Row(
+                            Modifier.fillMaxWidth().height(68.dp)
+                                .background(if (active) Color(0x33FFFFFF) else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable { vm.dispatch(PlayerEvent.Open(item.uri, item.name)); onDismiss() }
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = {
+                                onPlaylistChanged(playlist.filterNot { it.id == item.id })
+                            }) {
+                                Icon(Icons.Default.Close, "إزالة", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                            Text(
+                                item.name,
+                                Modifier.weight(1f).padding(horizontal = 6.dp),
+                                color = if (active) Color.White else Color.LightGray,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 13.sp
+                            )
+                            if (reordering) {
+                                IconButton(onClick = {
+                                    val index = playlist.indexOfFirst { it.id == item.id }
+                                    if (index > 0) {
+                                        onPlaylistChanged(playlist.toMutableList().apply { add(index - 1, removeAt(index)) })
+                                    }
+                                }) { Icon(Icons.Default.ArrowUpward, "تحريك لأعلى", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = {
+                                    val index = playlist.indexOfFirst { it.id == item.id }
+                                    if (index >= 0 && index < playlist.lastIndex) {
+                                        onPlaylistChanged(playlist.toMutableList().apply { add(index + 1, removeAt(index)) })
+                                    }
+                                }) { Icon(Icons.Default.ArrowDownward, "تحريك لأسفل", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                            }
+                            IconButton(onClick = { onReorderingChange(!reordering) }) {
+                                Icon(Icons.Default.DragHandle, "إعادة ترتيب", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolCircle(onClick: () -> Unit, size: Int = 38, content: @Composable () -> Unit) {
     Box(
-        Modifier.size(38.dp).clip(CircleShape)
+        Modifier.size(size.dp).clip(CircleShape)
             .background(Color(0xB31E1E24))
             .border(BorderStroke(1.dp, Color(0x66FFFFFF)), CircleShape)
             .noRippleClickable(onClick),
@@ -668,6 +768,41 @@ private fun ToolCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
+private fun ValuePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(38.dp).defaultMinSize(minWidth = 38.dp).clip(CircleShape)
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color(0xB31E1E24))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SleepTimerPill(s: PlayerUiState.Ready, vm: PlayerViewModel) {
+    var secondsRemaining by remember(s.uri) { mutableLongStateOf(0L) }
+    LaunchedEffect(s.sleepTimerRemainingMs) {
+        val initial = s.sleepTimerRemainingMs
+        if (initial == null) {
+            secondsRemaining = 0L
+        } else {
+            secondsRemaining = (initial + 999L) / 1_000L
+            while (secondsRemaining > 0L) {
+                delay(1_000L)
+                secondsRemaining--
+            }
+            vm.dispatch(PlayerEvent.SleepTimerFinished)
+        }
+    }
+    ValuePill(
+        label = if (s.sleepTimerRemainingMs == null) "مؤقت" else formatMinuteSecond(secondsRemaining * 1_000L),
+        selected = s.sleepTimerRemainingMs != null,
+        onClick = { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SLEEP)) }
+    )
+}
+
+@Composable
 private fun PlayerIcon(icon: ImageVector, size: Int, description: String?, modifier: Modifier = Modifier) {
     Box(modifier.size(size.dp), contentAlignment = Alignment.Center) {
         Icon(icon, description, tint = Color.White, modifier = Modifier.size(size.dp))
@@ -675,32 +810,72 @@ private fun PlayerIcon(icon: ImageVector, size: Int, description: String?, modif
 }
 
 @Composable
-private fun CanvasSeekBar(progress: Float, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier.pointerInput(Unit) {
-            detectTapGestures { offset ->
-                onSeek((offset.x / size.width).coerceIn(0f, 1f))
-            }
-        }.pointerInput(Unit) {
-            detectDragGestures(
-                onDragStart = { offset -> onSeek((offset.x / size.width).coerceIn(0f, 1f)) },
-                onDrag = { change, _ ->
-                    onSeek((change.position.x / size.width).coerceIn(0f, 1f))
-                    change.consume()
+private fun RemainingTimeBadge(durationMs: Long, vm: PlayerViewModel, modifier: Modifier = Modifier) {
+    val position by vm.playbackPosition.collectAsStateWithLifecycle()
+    Text(
+        "-${formatMinuteSecond((durationMs - position).coerceAtLeast(0L))}",
+        modifier = modifier.background(Color(0x66000000), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        color = Color.White,
+        fontSize = 11.sp
+    )
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier: Modifier = Modifier) {
+    val position by vm.playbackPosition.collectAsStateWithLifecycle()
+    val progress = if (s.durationMs > 0L) (position.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
+    var seekValue by remember(s.uri) { mutableFloatStateOf(progress) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val dragging by interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(progress, dragging) {
+        if (!dragging) seekValue = progress
+    }
+
+    Row(modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(formatTime(position), Modifier.width(46.dp), color = Color.White, fontSize = 12.sp, maxLines = 1)
+        BoxWithConstraints(Modifier.weight(1f).height(44.dp)) {
+            Slider(
+                value = seekValue,
+                onValueChange = { value ->
+                    seekValue = value
+                    if (s.durationMs > 0L) vm.dispatch(PlayerEvent.SeekTo((value * s.durationMs).toLong()))
+                },
+                interactionSource = interactionSource,
+                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = Color(0x80FFFFFF)
+                ),
+                thumb = { _ ->
+                    Box(Modifier.size(25.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(15.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+                    }
                 }
             )
-        },
-        onDraw = {
-            val inset = 7.dp.toPx()
-            val start = inset
-            val end = size.width - inset
-            val centerY = size.height / 2f
-            val thumbX = start + (end - start) * progress
-            drawLine(Color(0x4DFFFFFF), Offset(start, centerY), Offset(end, centerY), 3.dp.toPx())
-            drawLine(Color(0xFF9C6ADE), Offset(start, centerY), Offset(thumbX, centerY), 3.dp.toPx())
-            drawCircle(Color.White, 7.dp.toPx(), Offset(thumbX, centerY))
+            if (dragging) {
+                Text(
+                    formatTime((seekValue * s.durationMs).toLong()),
+                    Modifier.align(Alignment.TopStart)
+                        .offset(x = ((maxWidth - 42.dp) * seekValue).coerceAtLeast(0.dp))
+                        .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = Color.White,
+                    fontSize = 11.sp
+                )
+            }
         }
-    )
+        Text(
+            "-${formatMinuteSecond((s.durationMs - position).coerceAtLeast(0L))}",
+            Modifier.width(52.dp),
+            color = Color.White,
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            maxLines = 1
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -992,4 +1167,9 @@ private fun CircleTool(label: String, icon: ImageVector, selected: Boolean, onCl
 private fun formatTime(ms: Long): String {
     val safe = ms.coerceAtLeast(0) / 1000
     return if (safe >= 3600) String.format(Locale.US, "%d:%02d:%02d", safe / 3600, (safe % 3600) / 60, safe % 60) else String.format(Locale.US, "%d:%02d", safe / 60, safe % 60)
+}
+
+private fun formatMinuteSecond(ms: Long): String {
+    val totalSeconds = ms.coerceAtLeast(0L) / 1_000L
+    return String.format(Locale.US, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
 }
