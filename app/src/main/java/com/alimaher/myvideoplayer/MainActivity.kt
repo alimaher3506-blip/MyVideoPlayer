@@ -55,7 +55,7 @@ import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.request.ImageRequest
 import coil.size.Size
-import coil.video.videoFramePercent
+import coil.video.videoFrameMillis
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
@@ -452,7 +452,23 @@ private fun Home(
                         VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
-                            onInfo = { infoVideo = vid }
+                            onInfo = { infoVideo = vid },
+                            onExtract = {
+                                scope.launch {
+                                    extractAudioToNovaMusic(context, vid.uri, vid.name)
+                                        .onSuccess { android.widget.Toast.makeText(context, "تم حفظ الصوت في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
+                                        .onFailure { android.widget.Toast.makeText(context, "تعذر استخراج الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                                }
+                            },
+                            onAddToPlaylist = {
+                                scope.launch {
+                                    val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + vid.uri.toString()).distinct()
+                                    useCases.saveHomePreferences(entries.joinToString("\n"))
+                                }
+                                android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            onRename = { renameVideo = vid; renameText = vid.name },
+                            onDelete = { deleteVideo = vid }
                         )
                     }
                 }
@@ -465,7 +481,23 @@ private fun Home(
                     VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
-                        onInfo = { infoVideo = vid }
+                        onInfo = { infoVideo = vid },
+                        onExtract = {
+                            scope.launch {
+                                extractAudioToNovaMusic(context, vid.uri, vid.name)
+                                    .onSuccess { android.widget.Toast.makeText(context, "تم حفظ الصوت في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
+                                    .onFailure { android.widget.Toast.makeText(context, "تعذر استخراج الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                            }
+                        },
+                        onAddToPlaylist = {
+                            scope.launch {
+                                val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + vid.uri.toString()).distinct()
+                                useCases.saveHomePreferences(entries.joinToString("\n"))
+                            }
+                            android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        onRename = { renameVideo = vid; renameText = vid.name },
+                        onDelete = { deleteVideo = vid }
                     )
                 }
             }
@@ -524,14 +556,15 @@ private fun Home(
 
 @Composable
 private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: ImageLoader, modifier: Modifier = Modifier, accent: Color) {
+    val context = LocalContext.current
     val saved by useCases.loadResume(video.uri.toString()).collectAsState(initial = null)
     val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
 
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
         val request = remember(video.uri) {
-            ImageRequest.Builder(LocalContext.current)
+            ImageRequest.Builder(context)
                 .data(video.uri)
-                .videoFramePercent(15)
+                .videoFrameMillis(1000)
                 .size(Size(320, 180))
                 .allowHardware(true)
                 .crossfade(false)
@@ -575,7 +608,11 @@ private fun VideoRow(
     isSelected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onInfo: () -> Unit
+    onInfo: () -> Unit,
+    onExtract: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -611,28 +648,19 @@ private fun VideoRow(
                 })
                 DropdownMenuItem(text = { Text("تحويل إلى M4A / استخراج الصوت", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    scope.launch {
-                        extractAudioToNovaMusic(context, video.uri, video.name)
-                            .onSuccess { android.widget.Toast.makeText(context, "تم حفظ الصوت في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
-                            .onFailure { android.widget.Toast.makeText(context, "تعذر استخراج الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-                    }
+                    onExtract()
                 })
                 DropdownMenuItem(text = { Text("إضافة إلى قائمة التشغيل", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    scope.launch {
-                        val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + video.uri.toString()).distinct()
-                        useCases.saveHomePreferences(entries.joinToString("\n"))
-                    }
-                    android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                    onAddToPlaylist()
                 })
                 DropdownMenuItem(text = { Text("إعادة التسمية", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    renameVideo = video
-                    renameText = video.name
+                    onRename()
                 })
                 DropdownMenuItem(text = { Text("حذف", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    deleteVideo = video
+                    onDelete()
                 })
                 DropdownMenuItem(text = { Text("الخصائص", color = Color.White, fontSize = 13.sp) }, onClick = { showMenu = false; onInfo() })
             }
