@@ -52,6 +52,10 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.alimaher.myvideoplayer.Video
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -333,8 +337,16 @@ private fun SideVerticalBar(icon: ImageVector, progress: Float, modifier: Modifi
 @Composable
 private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, onBack: () -> Unit) {
     var toolsExpanded by remember { mutableStateOf(false) }
+    var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val accent = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
+    val actionScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            clockTick = System.currentTimeMillis()
+        }
+    }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
@@ -349,6 +361,12 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                     Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Text(s.title, Modifier.weight(1f).padding(horizontal = 6.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (s.settings.showRemainingTime) {
+                    Text("-${formatTime((s.durationMs - s.positionMs).coerceAtLeast(0L))}", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                }
+                if (s.settings.showLiveClock) {
+                    Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(clockTick)), color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                }
                 IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.QUEUE)) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.PlaylistPlay, "قائمة التشغيل", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
@@ -464,6 +482,12 @@ private fun XPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: Play
                                 if (action == "مشاركة") {
                                     val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "video/*"; putExtra(android.content.Intent.EXTRA_STREAM, s.uri) }
                                     context.startActivity(android.content.Intent.createChooser(intent, "مشاركة"))
+                                } else if (action.startsWith("تحويل")) {
+                                    actionScope.launch {
+                                        com.alimaher.myvideoplayer.extractAudioToNovaMusic(context, s.uri, s.title)
+                                            .onSuccess { android.widget.Toast.makeText(context, "تم حفظ الصوت في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
+                                            .onFailure { android.widget.Toast.makeText(context, "تعذر استخراج الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                                    }
                                 } else if (action == "حذف") {
                                     context.contentResolver.delete(s.uri, null, null)
                                 } else {

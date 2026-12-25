@@ -2,10 +2,14 @@ package com.alimaher.myvideoplayer
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaExtractor
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -57,12 +61,68 @@ import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import java.nio.ByteBuffer
+import android.media.MediaCodec
 
 data class Video(val id: Long, val name: String, val uri: Uri, val size: Long, val duration: Long, val folder: String, val date: Long)
 enum class Page { HOME, SETTINGS, PLAYER }
 enum class HomeTab { VIDEOS, FOLDERS, HISTORY }
 enum class SortOption(val label: String) { NEWEST("الأحدث"), OLDEST("الأقدم"), NAME("الاسم"), SIZE("الحجم"), DURATION("المدة") }
+
+suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Uri, sourceName: String): Result<Uri> = withContext(Dispatchers.IO) {
+    runCatching {
+        val resolver = context.contentResolver
+        val displayName = sourceName.substringBeforeLast('.', sourceName) + ".m4a"
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/NovaPlayer")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+        }
+        val outputUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: error("Unable to create output audio file")
+        try {
+            resolver.openFileDescriptor(source, "r")!!.use { input ->
+                resolver.openFileDescriptor(outputUri, "w")!!.use { output ->
+                    val extractor = MediaExtractor()
+                    extractor.setDataSource(input.fileDescriptor)
+                    val audioTrack = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                        ?: error("No audio track found")
+                    extractor.selectTrack(audioTrack)
+                    val muxer = MediaMuxer(output.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                    val muxerTrack = muxer.addTrack(extractor.getTrackFormat(audioTrack))
+                    muxer.start()
+                    val buffer = ByteBuffer.allocate(1024 * 1024)
+                    val info = MediaCodec.BufferInfo()
+                    while (true) {
+                        buffer.clear()
+                        val size = extractor.readSampleData(buffer, 0)
+                        if (size < 0) break
+                        info.offset = 0
+                        info.size = size
+                        info.presentationTimeUs = extractor.sampleTime
+                        info.flags = extractor.sampleFlags
+                        muxer.writeSampleData(muxerTrack, buffer, info)
+                        extractor.advance()
+                    }
+                    muxer.stop()
+                    muxer.release()
+                    extractor.release()
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                resolver.update(outputUri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+            }
+            outputUri
+        } catch (error: Throwable) {
+            resolver.delete(outputUri, null, null)
+            throw error
+        }
+    }
+}
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -113,13 +173,13 @@ class MainActivity : ComponentActivity() {
         }
 
         val (bgColor, surfaceColor, accentColor) = when (theme) {
-            1 -> Triple(Color(0xFF2A184A), Color(0xFF3A2263), Color(0xFFA675F5))
-            2 -> Triple(Color(0xFF121212), Color(0xFF1E1E1E), Color(0xFFFF6D00))
-            3 -> Triple(Color(0xFF071120), Color(0xFF102038), Color(0xFF00ACC1))
-            else -> Triple(Color(0xFF000000), Color(0xFF121212), Color(0xFFFF6D00))
+            1 -> Triple(Color(0xFF1E0F30), Color(0xFF2B1745), Color(0xFFA855F7))
+            2 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
+            3 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
+            else -> Triple(Color(0xFF000000), Color(0xFF000000), Color(0xFFFF6D00))
         }
 
-        MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor)) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Box(Modifier.fillMaxSize()) {
                 when (page) {
@@ -127,6 +187,7 @@ class MainActivity : ComponentActivity() {
                         videos = videos,
                         watchedUris = watchedUris,
                         useCases = useCases,
+                        refresh = { videos = queryVideos() },
                         open = { v ->
                             selectedUri = v.uri.toString()
                             watchedUris = listOf(v.uri.toString()) + watchedUris.filterNot { it == v.uri.toString() }
@@ -158,6 +219,7 @@ private fun Home(
     videos: List<Video>,
     watchedUris: List<String>,
     useCases: PlayerUseCases,
+    refresh: () -> Unit,
     open: (Video) -> Unit,
     onClearHistory: () -> Unit,
     settings: () -> Unit,
@@ -181,6 +243,7 @@ private fun Home(
             .build()
     }
     val haptics = LocalHapticFeedback.current
+    val persistedPlaylist by useCases.observeHomePreferences().collectAsState(initial = "")
     var tab by remember { mutableStateOf(HomeTab.VIDEOS) }
     var searchExpanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -191,6 +254,10 @@ private fun Home(
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var infoVideo by remember { mutableStateOf<Video?>(null) }
     var showSelectionMenu by remember { mutableStateOf(false) }
+    var renameVideo by remember { mutableStateOf<Video?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteVideo by remember { mutableStateOf<Video?>(null) }
+    val scope = rememberCoroutineScope()
 
     val selectionMode = selectedIds.isNotEmpty()
     BackHandler(enabled = selectionMode || openedFolder != null || searchExpanded) {
@@ -243,17 +310,32 @@ private fun Home(
                             }
                             selectedIds = emptySet()
                         }) { Icon(Icons.Default.Share, "مشاركة", tint = Color.White) }
-                        IconButton({ android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show(); selectedIds = emptySet() }) {
+                        IconButton({
+                            val selected = videos.filter { it.id in selectedIds }
+                            scope.launch {
+                                val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + selected.map { it.uri.toString() }).distinct()
+                                useCases.saveHomePreferences(entries.joinToString("\n"))
+                            }
+                            android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show(); selectedIds = emptySet()
+                        }) {
                             Icon(Icons.Default.PlaylistAdd, "إضافة إلى قائمة التشغيل", tint = Color.White)
                         }
                         IconButton({
                             videos.filter { it.id in selectedIds }.forEach { context.contentResolver.delete(it.uri, null, null) }
+                            refresh()
                             selectedIds = emptySet()
                         }) { Icon(Icons.Default.Delete, "حذف", tint = Color.White) }
                         Box {
                             IconButton({ showSelectionMenu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
                             DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = surface) {
-                                DropdownMenuItem(text = { Text("تحويل إلى MP3", color = Color.White) }, onClick = { showSelectionMenu = false; android.widget.Toast.makeText(context, "سيتم حفظ الصوت في Music", android.widget.Toast.LENGTH_SHORT).show() })
+                                DropdownMenuItem(text = { Text("تحويل إلى M4A", color = Color.White) }, onClick = {
+                                    showSelectionMenu = false
+                                    val selected = videos.filter { it.id in selectedIds }
+                                    scope.launch {
+                                        selected.forEach { video -> extractAudioToNovaMusic(context, video.uri, video.name) }
+                                        android.widget.Toast.makeText(context, "تم استخراج الصوت إلى Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                })
                                 DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = { showSelectionMenu = false; infoVideo = videos.firstOrNull { it.id in selectedIds }; selectedIds = emptySet() })
                             }
                         }
@@ -407,6 +489,37 @@ private fun Home(
             confirmButton = { TextButton({ infoVideo = null }) { Text("إغلاق", color = accent) } }
         )
     }
+    renameVideo?.let { video ->
+        AlertDialog(
+            onDismissRequest = { renameVideo = null },
+            containerColor = surface,
+            title = { Text("إعادة تسمية الملف", color = Color.White) },
+            text = { OutlinedTextField(renameText, { renameText = it }, singleLine = true, label = { Text("الاسم") }) },
+            confirmButton = {
+                TextButton({
+                    val name = renameText.trim()
+                    if (name.isNotEmpty()) {
+                        context.contentResolver.update(video.uri, ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name) }, null, null)
+                        refresh()
+                    }
+                    renameVideo = null
+                }) { Text("حفظ", color = accent) }
+            },
+            dismissButton = { TextButton({ renameVideo = null }) { Text("إلغاء", color = accent) } }
+        )
+    }
+    deleteVideo?.let { video ->
+        AlertDialog(
+            onDismissRequest = { deleteVideo = null },
+            containerColor = surface,
+            title = { Text("حذف الفيديو؟", color = Color.White) },
+            text = { Text(video.name, color = Color.White) },
+            confirmButton = {
+                TextButton({ context.contentResolver.delete(video.uri, null, null); refresh(); deleteVideo = null }) { Text("حذف", color = Color.Red) }
+            },
+            dismissButton = { TextButton({ deleteVideo = null }) { Text("إلغاء", color = accent) } }
+        )
+    }
 }
 
 @Composable
@@ -496,21 +609,30 @@ private fun VideoRow(
                     val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, video.uri) }
                     context.startActivity(Intent.createChooser(intent, "مشاركة"))
                 })
-                DropdownMenuItem(text = { Text("تحويل إلى MP3 / استخراج الصوت", color = Color.White, fontSize = 13.sp) }, onClick = {
+                DropdownMenuItem(text = { Text("تحويل إلى M4A / استخراج الصوت", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    android.widget.Toast.makeText(context, "سيتم حفظ الصوت في Music", android.widget.Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        extractAudioToNovaMusic(context, video.uri, video.name)
+                            .onSuccess { android.widget.Toast.makeText(context, "تم حفظ الصوت في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
+                            .onFailure { android.widget.Toast.makeText(context, "تعذر استخراج الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                    }
                 })
                 DropdownMenuItem(text = { Text("إضافة إلى قائمة التشغيل", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
+                    scope.launch {
+                        val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + video.uri.toString()).distinct()
+                        useCases.saveHomePreferences(entries.joinToString("\n"))
+                    }
                     android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
                 })
                 DropdownMenuItem(text = { Text("إعادة التسمية", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    android.widget.Toast.makeText(context, "إعادة التسمية متاحة من مدير الملفات", android.widget.Toast.LENGTH_SHORT).show()
+                    renameVideo = video
+                    renameText = video.name
                 })
                 DropdownMenuItem(text = { Text("حذف", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
-                    context.contentResolver.delete(video.uri, null, null)
+                    deleteVideo = video
                 })
                 DropdownMenuItem(text = { Text("الخصائص", color = Color.White, fontSize = 13.sp) }, onClick = { showMenu = false; onInfo() })
             }
@@ -546,10 +668,10 @@ private fun Settings(
 ) {
     BackHandler(enabled = true, onBack = back)
     val swatches = listOf(
-        "أسود OLED" to Brush.linearGradient(listOf(Color.Black, Color(0xFFFF6D00))),
-        "داكن" to Brush.linearGradient(listOf(Color(0xFF141414), Color(0xFFFF6D00))),
-        "أزرق ليلي" to Brush.linearGradient(listOf(Color(0xFF071120), Color(0xFF00ACC1))),
-        "بنفسجي" to Brush.linearGradient(listOf(Color(0xFF140720), Color(0xFFE91E63)))
+        Triple("أسود OLED", Color(0xFF000000), Color(0xFFFF6D00)),
+        Triple("بنفسجي", Color(0xFF241238), Color(0xFFB388FF)),
+        Triple("داكن", Color(0xFF1A1C1E), Color(0xFF90CAF9)),
+        Triple("أزرق ليلي", Color(0xFF0A192F), Color(0xFF38BDF8))
     )
     Scaffold(
         containerColor = bg,
@@ -565,14 +687,14 @@ private fun Settings(
             item {
                 Text("المظهر والألوان (تطبيق فوري)", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-                    swatches.forEachIndexed { index, (label, brush) ->
+                    swatches.forEachIndexed { index, (label, cardColor, cardBorder) ->
                         item {
                             Box(
                                 Modifier
                                     .size(88.dp, 58.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(brush)
-                                    .border(if (theme == index) 2.5.dp else 0.dp, accent, RoundedCornerShape(12.dp))
+                                    .background(cardColor)
+                                    .border(if (theme == index) 2.5.dp else 1.dp, cardBorder, RoundedCornerShape(12.dp))
                                     .clickable { setTheme(index) }
                             ) {
                                 Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
@@ -586,6 +708,8 @@ private fun Settings(
             item { SettingSwitch("تذكر سرعة التشغيل", settings.rememberSpeed) { update { s -> s.copy(rememberSpeed = it) } } }
             item { SettingSwitch("تذكر مستوى السطوع", settings.rememberBrightness) { update { s -> s.copy(rememberBrightness = it) } } }
             item { SettingSwitch("إخفاء الأزرار تلقائياً", settings.autoHideControls) { update { s -> s.copy(autoHideControls = it) } } }
+            item { SettingSwitch("إظهار الساعة الحالية HH:mm", settings.showLiveClock) { update { s -> s.copy(showLiveClock = it) } } }
+            item { SettingSwitch("إظهار الوقت المتبقي -MM:SS", settings.showRemainingTime) { update { s -> s.copy(showRemainingTime = it) } } }
             item { Text("الإيماءات", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
             item { SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } } }
             item { SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } } }

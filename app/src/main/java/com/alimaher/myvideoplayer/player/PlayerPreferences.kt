@@ -41,7 +41,9 @@ data class PlayerSettings(
     val audioEffectsEnabled: Boolean = true,
     val repeatEnabled: Boolean = false,
     val seekStepMs: Int = 10_000,
-    val aspectMode: String = "fit"
+    val aspectMode: String = "fit",
+    val showLiveClock: Boolean = true,
+    val showRemainingTime: Boolean = true
 )
 
 data class SavedPlayback(val positionMs: Long = 0L, val speed: Float = 1f, val aspectMode: String = "fit", val brightness: Float = 0.5f)
@@ -73,6 +75,8 @@ class PlayerPreferencesRepository(private val context: Context) {
         val repeat = booleanPreferencesKey("repeat_enabled")
         val seekStep = intPreferencesKey("seek_step_ms")
         val aspect = stringPreferencesKey("aspect_mode")
+        val showLiveClock = booleanPreferencesKey("show_live_clock")
+        val showRemainingTime = booleanPreferencesKey("show_remaining_time")
     }
 
     private val defaults = PlayerSettings()
@@ -112,7 +116,9 @@ class PlayerPreferencesRepository(private val context: Context) {
             audioEffectsEnabled = p[K.audio] ?: defaults.audioEffectsEnabled,
             repeatEnabled = p[K.repeat] ?: defaults.repeatEnabled,
             seekStepMs = (p[K.seekStep] ?: defaults.seekStepMs).coerceIn(1_000, 60_000),
-            aspectMode = p[K.aspect]?.takeIf { it in setOf("fit", "fill", "zoom") } ?: defaults.aspectMode
+            aspectMode = p[K.aspect]?.takeIf { it in setOf("fit", "fill", "zoom") } ?: defaults.aspectMode,
+            showLiveClock = p[K.showLiveClock] ?: defaults.showLiveClock,
+            showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime
         )
     }
 
@@ -144,6 +150,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.repeat] = value.repeatEnabled
             p[K.seekStep] = value.seekStepMs.coerceIn(1_000, 60_000)
             p[K.aspect] = value.aspectMode.takeIf { it in setOf("fit", "fill", "zoom") } ?: "fit"
+            p[K.showLiveClock] = value.showLiveClock
+            p[K.showRemainingTime] = value.showRemainingTime
         }
     }
 
