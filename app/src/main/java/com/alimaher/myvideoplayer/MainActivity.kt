@@ -622,7 +622,7 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
             }
             onDispose {
                 disposed.set(true)
-                job.cancel(true)
+                job.cancel()
             }
         }
         thumbnail?.let {
