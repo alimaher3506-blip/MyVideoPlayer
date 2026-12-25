@@ -55,7 +55,6 @@ import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.request.ImageRequest
 import coil.size.Size
-import coil.video.videoFrameMillis
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
@@ -564,9 +563,7 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: Image
         val request = remember(video.uri) {
             ImageRequest.Builder(context)
                 .data(video.uri)
-                .videoFrameMillis(1000)
                 .size(Size(320, 180))
-                .allowHardware(true)
                 .crossfade(false)
                 .build()
         }
