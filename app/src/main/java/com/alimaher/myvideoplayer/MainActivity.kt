@@ -10,6 +10,7 @@ import android.media.MediaExtractor
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
@@ -130,6 +131,13 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(28, 15, 4)))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val display = windowManager.defaultDisplay
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = display.supportedModes.maxByOrNull { it.refreshRate }?.modeId ?: preferredDisplayModeId
+            }
+        }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContent { NovaPlayerApp() }
     }
@@ -166,7 +174,7 @@ class MainActivity : ComponentActivity() {
         var splashVisible by rememberSaveable { mutableStateOf(true) }
 
         LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(550)
+            kotlinx.coroutines.delay(600)
             splashVisible = false
         }
         DisposableEffect(page, activity) {
@@ -229,7 +237,7 @@ class MainActivity : ComponentActivity() {
                         exit = fadeOut(tween(durationMillis = 150)),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        SplashScreen(bgColor, surfaceColor, accentColor)
+                        SplashScreen()
                     }
                 }
         }
@@ -237,22 +245,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SplashScreen(background: Color, surface: Color, accent: Color) {
+private fun SplashScreen() {
     Column(
-        Modifier.fillMaxSize().background(background),
+        Modifier.fillMaxSize().background(Color(0xFF1C0F04)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
             Box(
-                    Modifier.offset(y = 5.dp).size(74.dp)
-                        .clip(RoundedCornerShape(20.dp)).background(surface)
-            )
-            Box(
                     Modifier.size(76.dp)
                         .shadow(12.dp, RoundedCornerShape(20.dp))
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Brush.verticalGradient(listOf(accent, Color(0xFF6138CC))))
+                        .background(Brush.verticalGradient(listOf(Color(0xFFFF6D00), Color(0xFFFF8F00))))
                         .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(20.dp)),
                     contentAlignment = Alignment.Center
             ) {
@@ -497,7 +501,7 @@ private fun Home(
                 if (historyVideos.isEmpty()) {
                     item { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
-                    items(historyVideos, key = { "tab_hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
+                    items(historyVideos, key = { it.id }, contentType = { "video" }) { vid ->
                         VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -526,7 +530,7 @@ private fun Home(
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
             } else {
-                items(visible, key = { it.uri }, contentType = { "video_item" }) { vid ->
+                items(visible, key = { it.id }, contentType = { "video" }) { vid ->
                     VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -670,6 +674,7 @@ private fun VideoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(86.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (isSelected) accent.copy(alpha = 0.16f) else surface)
             .border(if (isSelected) 1.dp else 0.dp, if (isSelected) accent else Color.Transparent, RoundedCornerShape(6.dp))
