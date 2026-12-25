@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity() {
                         videos = videos,
                         watchedUris = watchedUris,
                         useCases = useCases,
+                        showVideoCardBorders = settings.showVideoCardBorders,
                         refresh = { videos = queryVideos() },
                         open = { v ->
                             selectedUri = v.uri.toString()
@@ -274,6 +275,7 @@ private fun Home(
     videos: List<Video>,
     watchedUris: List<String>,
     useCases: PlayerUseCases,
+    showVideoCardBorders: Boolean,
     refresh: () -> Unit,
     open: (Video) -> Unit,
     onClearHistory: () -> Unit,
@@ -337,7 +339,17 @@ private fun Home(
             if (selectionMode) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
-                    title = { Text("تم تحديد ${selectedIds.size}", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+                    title = {
+                        BadgedBox(
+                            badge = {
+                                Badge {
+                                    Text(selectedIds.size.toString())
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                    },
                     navigationIcon = { IconButton({ selectedIds = emptySet() }) { Icon(Icons.Default.Close, "إلغاء", tint = Color.White) } },
                     actions = {
                         IconButton({
@@ -351,21 +363,6 @@ private fun Home(
                             }
                             selectedIds = emptySet()
                         }) { Icon(Icons.Default.Share, "مشاركة", tint = Color.White) }
-                        IconButton({
-                            val selected = videos.filter { it.id in selectedIds }
-                            scope.launch {
-                                val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + selected.map { it.uri.toString() }).distinct()
-                                useCases.saveHomePreferences(entries.joinToString("\n"))
-                            }
-                            android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show(); selectedIds = emptySet()
-                        }) {
-                            Icon(Icons.Default.PlaylistAdd, "إضافة إلى قائمة التشغيل", tint = Color.White)
-                        }
-                        IconButton({
-                            videos.filter { it.id in selectedIds }.forEach { context.contentResolver.delete(it.uri, null, null) }
-                            refresh()
-                            selectedIds = emptySet()
-                        }) { Icon(Icons.Default.Delete, "حذف", tint = Color.White) }
                         Box {
                             IconButton({ showSelectionMenu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
                             DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = surface) {
@@ -377,12 +374,29 @@ private fun Home(
                                         android.widget.Toast.makeText(context, "تم استخراج الصوت إلى Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 })
-                                DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = { showSelectionMenu = false; infoVideo = videos.firstOrNull { it.id in selectedIds }; selectedIds = emptySet() })
-                            }
-                        }
-                        if (selectedIds.size == 1) {
-                            IconButton({ infoVideo = videos.firstOrNull { it.id in selectedIds }; selectedIds = emptySet() }) {
-                                Icon(Icons.Default.Info, "الخصائص", tint = Color.White)
+                                DropdownMenuItem(text = { Text("إضافة إلى قائمة التشغيل", color = Color.White) }, onClick = {
+                                    showSelectionMenu = false
+                                    val selected = videos.filter { it.id in selectedIds }
+                                    scope.launch {
+                                        val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + selected.map { it.uri.toString() }).distinct()
+                                        useCases.saveHomePreferences(entries.joinToString("\n"))
+                                    }
+                                    android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                                    selectedIds = emptySet()
+                                })
+                                DropdownMenuItem(text = { Text("حذف", color = Color.White) }, onClick = {
+                                    showSelectionMenu = false
+                                    videos.filter { it.id in selectedIds }.forEach { context.contentResolver.delete(it.uri, null, null) }
+                                    refresh()
+                                    selectedIds = emptySet()
+                                })
+                                if (selectedIds.size == 1) {
+                                    DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = {
+                                        showSelectionMenu = false
+                                        infoVideo = videos.firstOrNull { it.id in selectedIds }
+                                        selectedIds = emptySet()
+                                    })
+                                }
                             }
                         }
                     }
@@ -443,9 +457,9 @@ private fun Home(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (tab == HomeTab.VIDEOS && openedFolder == null) {
-                item {
+                item(key = "home_folder_filters", contentType = "folder_filters") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
+                        item(key = "all_folders", contentType = "folder_filter") {
                             FilterChip(
                                 selected = folderFilter == "كل المجلدات",
                                 onClick = { folderFilter = "كل المجلدات" },
@@ -459,7 +473,7 @@ private fun Home(
                             )
                         }
                         videos.map { it.folder }.distinct().take(6).forEach { folder ->
-                            item {
+                            item(key = "folder_$folder", contentType = "folder_filter") {
                                 FilterChip(
                                     selected = folderFilter == folder,
                                     onClick = { folderFilter = folder },
@@ -476,13 +490,13 @@ private fun Home(
                     }
                 }
                 if (historyVideos.isNotEmpty() && query.isEmpty()) {
-                    item {
+                    item(key = "recently_watched_heading", contentType = "section_heading") {
                         Text("شاهدتها مؤخرًا", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
-                    item {
+                    item(key = "recently_watched_list", contentType = "recently_watched_list") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
-                                CompactVideoCard(vid, useCases, accent, open)
+                                CompactVideoCard(vid, useCases, accent, showVideoCardBorders, open)
                             }
                         }
                     }
@@ -490,7 +504,7 @@ private fun Home(
             }
 
             if (tab == HomeTab.HISTORY) {
-                item {
+                item(key = "history_heading", contentType = "section_heading") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("سجل المشاهدة (${historyVideos.size})", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         if (historyVideos.isNotEmpty()) {
@@ -499,10 +513,10 @@ private fun Home(
                     }
                 }
                 if (historyVideos.isEmpty()) {
-                    item { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
+                    item(key = "empty_history", contentType = "empty_state") { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
                     items(historyVideos, key = { it.id }, contentType = { "video" }) { vid ->
-                        VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
+                        VideoRow(vid, useCases, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                             onInfo = { infoVideo = vid },
@@ -531,7 +545,7 @@ private fun Home(
                 }
             } else {
                 items(visible, key = { it.id }, contentType = { "video" }) { vid ->
-                    VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
+                    VideoRow(vid, useCases, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                         onInfo = { infoVideo = vid },
@@ -554,7 +568,7 @@ private fun Home(
                     )
                 }
             }
-            item { Spacer(Modifier.height(12.dp)) }
+            item(key = "home_bottom_space", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
         }
     }
 
@@ -646,10 +660,16 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
 }
 
 @Composable
-private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, open: (Video) -> Unit) {
-    Column(Modifier.width(156.dp).clickable { open(video) }) {
-        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(88.dp), accent)
-        Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, showVideoCardBorders: Boolean, open: (Video) -> Unit) {
+    val cardShape = RoundedCornerShape(6.dp)
+    Column(
+        Modifier.width(144.dp).height(100.dp)
+            .then(if (showVideoCardBorders) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, cardShape) else Modifier)
+            .clip(cardShape)
+            .clickable { open(video) }
+    ) {
+        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(80.dp), accent)
+        Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -660,6 +680,7 @@ private fun VideoRow(
     useCases: PlayerUseCases,
     accent: Color,
     surface: Color,
+    showVideoCardBorders: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -677,7 +698,11 @@ private fun VideoRow(
             .height(86.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (isSelected) accent.copy(alpha = 0.16f) else surface)
-            .border(if (isSelected) 1.dp else 0.dp, if (isSelected) accent else Color.Transparent, RoundedCornerShape(6.dp))
+            .border(
+                width = if (isSelected || showVideoCardBorders) 1.dp else 0.dp,
+                color = if (isSelected) accent else MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(6.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.Top
@@ -770,11 +795,11 @@ private fun Settings(
         }
     ) { pad ->
         LazyColumn(Modifier.padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            item {
+            item(key = "theme_settings", contentType = "theme_settings") {
                 Text("المظهر والألوان (تطبيق فوري)", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
                     swatches.forEachIndexed { index, (label, cardColor, cardBorder) ->
-                        item {
+                        item(key = "theme_$index", contentType = "theme_swatch") {
                             Box(
                                 Modifier
                                     .size(88.dp, 58.dp)
@@ -789,18 +814,19 @@ private fun Settings(
                     }
                 }
             }
-            item { Text("التشغيل", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
-            item { SettingSwitch("استكمال التشغيل تلقائياً", settings.rememberPosition) { update { s -> s.copy(rememberPosition = it) } } }
-            item { SettingSwitch("تذكر سرعة التشغيل", settings.rememberSpeed) { update { s -> s.copy(rememberSpeed = it) } } }
-            item { SettingSwitch("تذكر مستوى السطوع", settings.rememberBrightness) { update { s -> s.copy(rememberBrightness = it) } } }
-            item { SettingSwitch("إخفاء الأزرار تلقائياً", settings.autoHideControls) { update { s -> s.copy(autoHideControls = it) } } }
-            item { SettingSwitch("إظهار الساعة الحالية HH:mm", settings.showLiveClock) { update { s -> s.copy(showLiveClock = it) } } }
-            item { SettingSwitch("إظهار الوقت المتبقي -MM:SS", settings.showRemainingTime) { update { s -> s.copy(showRemainingTime = it) } } }
-            item { Text("الإيماءات", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
-            item { SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } } }
-            item { SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } } }
-            item { SettingSwitch("النقر المزدوج للتقديم/الإيقاف", settings.doubleTapSeek) { update { s -> s.copy(doubleTapSeek = it) } } }
-            item { SettingSwitch("الضغط المطول للتسريع (2x)", settings.longPressSpeed) { update { s -> s.copy(longPressSpeed = it) } } }
+            item(key = "show_video_card_borders", contentType = "setting_switch") { SettingSwitch("إظهار حدود بطاقات الفيديو", settings.showVideoCardBorders) { update { s -> s.copy(showVideoCardBorders = it) } } }
+            item(key = "playback_heading", contentType = "section_heading") { Text("التشغيل", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
+            item(key = "remember_position", contentType = "setting_switch") { SettingSwitch("استكمال التشغيل تلقائياً", settings.rememberPosition) { update { s -> s.copy(rememberPosition = it) } } }
+            item(key = "remember_speed", contentType = "setting_switch") { SettingSwitch("تذكر سرعة التشغيل", settings.rememberSpeed) { update { s -> s.copy(rememberSpeed = it) } } }
+            item(key = "remember_brightness", contentType = "setting_switch") { SettingSwitch("تذكر مستوى السطوع", settings.rememberBrightness) { update { s -> s.copy(rememberBrightness = it) } } }
+            item(key = "auto_hide_controls", contentType = "setting_switch") { SettingSwitch("إخفاء الأزرار تلقائياً", settings.autoHideControls) { update { s -> s.copy(autoHideControls = it) } } }
+            item(key = "show_live_clock", contentType = "setting_switch") { SettingSwitch("إظهار الساعة الحالية HH:mm", settings.showLiveClock) { update { s -> s.copy(showLiveClock = it) } } }
+            item(key = "show_remaining_time", contentType = "setting_switch") { SettingSwitch("إظهار الوقت المتبقي -MM:SS", settings.showRemainingTime) { update { s -> s.copy(showRemainingTime = it) } } }
+            item(key = "gestures_heading", contentType = "section_heading") { Text("الإيماءات", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
+            item(key = "edge_volume", contentType = "setting_switch") { SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } } }
+            item(key = "edge_brightness", contentType = "setting_switch") { SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } } }
+            item(key = "double_tap_seek", contentType = "setting_switch") { SettingSwitch("النقر المزدوج للتقديم/الإيقاف", settings.doubleTapSeek) { update { s -> s.copy(doubleTapSeek = it) } } }
+            item(key = "long_press_speed", contentType = "setting_switch") { SettingSwitch("الضغط المطول للتسريع (2x)", settings.longPressSpeed) { update { s -> s.copy(longPressSpeed = it) } } }
         }
     }
 }

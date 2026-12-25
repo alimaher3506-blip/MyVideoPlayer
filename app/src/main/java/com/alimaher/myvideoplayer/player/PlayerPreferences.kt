@@ -43,7 +43,8 @@ data class PlayerSettings(
     val seekStepMs: Int = 10_000,
     val aspectMode: String = "fit",
     val showLiveClock: Boolean = true,
-    val showRemainingTime: Boolean = true
+    val showRemainingTime: Boolean = true,
+    val showVideoCardBorders: Boolean = false
 )
 
 data class SavedPlayback(val positionMs: Long = 0L, val speed: Float = 1f, val aspectMode: String = "fit", val brightness: Float = 0.5f)
@@ -77,6 +78,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         val aspect = stringPreferencesKey("aspect_mode")
         val showLiveClock = booleanPreferencesKey("show_live_clock")
         val showRemainingTime = booleanPreferencesKey("show_remaining_time")
+        val showVideoCardBorders = booleanPreferencesKey("show_video_card_borders")
     }
 
     private val defaults = PlayerSettings()
@@ -129,7 +131,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             seekStepMs = (p[K.seekStep] ?: defaults.seekStepMs).coerceIn(1_000, 60_000),
             aspectMode = p[K.aspect]?.takeIf { it in setOf("fit", "fill", "zoom") } ?: defaults.aspectMode,
             showLiveClock = p[K.showLiveClock] ?: defaults.showLiveClock,
-            showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime
+            showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime,
+            showVideoCardBorders = p[K.showVideoCardBorders] ?: defaults.showVideoCardBorders
         )
     }
 
@@ -163,6 +166,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.aspect] = value.aspectMode.takeIf { it in setOf("fit", "fill", "zoom") } ?: "fit"
             p[K.showLiveClock] = value.showLiveClock
             p[K.showRemainingTime] = value.showRemainingTime
+            p[K.showVideoCardBorders] = value.showVideoCardBorders
         }
     }
 
