@@ -9,8 +9,11 @@ class PlayerUseCases(context: Context) {
 
     fun observeSettings(): Flow<PlayerSettings> = repository.settings
     fun observeHomePreferences(): Flow<String> = repository.homePreferences
+    fun observeRecentlyWatched(): Flow<List<String>> = repository.recentlyWatched
     fun observeTheme(): Flow<Int> = repository.theme
     suspend fun saveHomePreferences(value: String) = repository.saveHomePreferences(value)
+    suspend fun recordRecentlyWatched(uri: String) = repository.recordRecentlyWatched(uri)
+    suspend fun clearRecentlyWatched() = repository.clearRecentlyWatched()
     suspend fun saveTheme(value: Int) = repository.saveTheme(value)
 
     suspend fun loadSettings(): PlayerSettings = repository.settings.first()
