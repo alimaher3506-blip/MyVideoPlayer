@@ -567,7 +567,13 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: Image
                 .crossfade(false)
                 .build()
         }
-        AsyncImage(request, imageLoader = imageLoader, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            imageLoader = imageLoader,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
         if (progress > 0.02f) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(0.25f))) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
