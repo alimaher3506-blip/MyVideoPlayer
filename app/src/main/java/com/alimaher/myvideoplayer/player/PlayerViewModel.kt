@@ -85,8 +85,10 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
     private var sleepTimerRunnable: Runnable? = null
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) { syncFromPlayer(player) }
-        override fun onIsPlayingChanged(player: Player, isPlaying: Boolean) {
-            if (!isPlaying) saveResume(player.currentPosition.coerceAtLeast(0L))
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) {
+                saveResume(controller?.currentPosition?.coerceAtLeast(0L) ?: 0L)
+            }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val uri = mediaItem?.localConfiguration?.uri ?: return
