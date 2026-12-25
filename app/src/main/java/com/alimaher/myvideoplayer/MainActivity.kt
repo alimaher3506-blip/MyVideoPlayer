@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.MediaExtractor
 import android.media.MediaMuxer
@@ -21,6 +22,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,13 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.media3.common.util.UnstableApi
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.decode.VideoFrameDecoder
-import coil.disk.DiskCache
-import coil.request.ImageRequest
-import coil.size.Size
+import androidx.compose.foundation.Image
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
@@ -64,6 +66,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import java.nio.ByteBuffer
 import android.media.MediaCodec
+import java.util.Locale
 
 data class Video(val id: Long, val name: String, val uri: Uri, val size: Long, val duration: Long, val folder: String, val date: Long)
 enum class Page { HOME, SETTINGS, PLAYER }
@@ -127,6 +130,7 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContent { NovaPlayerApp() }
     }
 
@@ -151,13 +155,24 @@ class MainActivity : ComponentActivity() {
         var videos by remember { mutableStateOf(emptyList<Video>()) }
         var page by rememberSaveable { mutableStateOf(Page.HOME) }
         var selectedUri by rememberSaveable { mutableStateOf<String?>(null) }
-        var watchedUris by rememberSaveable { mutableStateOf(listOf<String>()) }
         val selected = videos.firstOrNull { it.uri.toString() == selectedUri }
         val context = LocalContext.current
+        val activity = context as? ComponentActivity
         val useCases = remember(context) { PlayerUseCases(context) }
         val scope = rememberCoroutineScope()
         val settings by useCases.observeSettings().collectAsState(initial = PlayerSettings())
-        val theme by useCases.observeTheme().collectAsState(initial = 0)
+        val theme by useCases.observeTheme().collectAsState(initial = 1)
+        val watchedUris by useCases.observeRecentlyWatched().collectAsState(initial = emptyList())
+        var splashVisible by rememberSaveable { mutableStateOf(true) }
+
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(550)
+            splashVisible = false
+        }
+        DisposableEffect(page, activity) {
+            if (page != Page.PLAYER) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            onDispose { }
+        }
 
         val updateSetting: ((PlayerSettings) -> PlayerSettings) -> Unit = { transform ->
             scope.launch { useCases.updateSettings(transform, settings) }
@@ -172,10 +187,11 @@ class MainActivity : ComponentActivity() {
         }
 
         val (bgColor, surfaceColor, accentColor) = when (theme) {
-            1 -> Triple(Color(0xFF1E0F30), Color(0xFF2B1745), Color(0xFFA855F7))
+            0 -> Triple(Color(0xFF000000), Color(0xFF000000), Color(0xFFFF6D00))
+            1 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
             2 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
             3 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
-            else -> Triple(Color(0xFF000000), Color(0xFF000000), Color(0xFFFF6D00))
+            else -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
         }
 
         MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White)) {
@@ -189,16 +205,16 @@ class MainActivity : ComponentActivity() {
                         refresh = { videos = queryVideos() },
                         open = { v ->
                             selectedUri = v.uri.toString()
-                            watchedUris = listOf(v.uri.toString()) + watchedUris.filterNot { it == v.uri.toString() }
+                            scope.launch { useCases.recordRecentlyWatched(v.uri.toString()) }
                             page = Page.PLAYER
                         },
-                        onClearHistory = { watchedUris = emptyList() },
+                        onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
                         settings = { page = Page.SETTINGS },
                         accent = accentColor,
                         bg = bgColor,
                         surface = surfaceColor
                     )
-                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, bgColor) { page = Page.HOME }
+                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, bgColor, surfaceColor) { page = Page.HOME }
                     Page.PLAYER -> {
                         val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
                         playerVideo?.let {
@@ -207,8 +223,44 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                    AnimatedVisibility(
+                        visible = splashVisible,
+                        enter = EnterTransition.None,
+                        exit = fadeOut(tween(durationMillis = 150)),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        SplashScreen(bgColor, surfaceColor, accentColor)
+                    }
                 }
         }
+    }
+}
+
+@Composable
+private fun SplashScreen(background: Color, surface: Color, accent: Color) {
+    Column(
+        Modifier.fillMaxSize().background(background),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+            Box(
+                    Modifier.offset(y = 5.dp).size(74.dp)
+                        .clip(RoundedCornerShape(20.dp)).background(surface)
+            )
+            Box(
+                    Modifier.size(76.dp)
+                        .shadow(12.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Brush.verticalGradient(listOf(accent, Color(0xFF6138CC))))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center
+            ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Nova Player", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -227,20 +279,6 @@ private fun Home(
     surface: Color
 ) {
     val context = LocalContext.current
-    val imageLoader = remember(context) {
-        ImageLoader.Builder(context)
-            .components { add(VideoFrameDecoder.Factory()) }
-            .memoryCache { coil.memory.MemoryCache.Builder(context).maxSizePercent(0.25).build() }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("nova_video_frames"))
-                    .maxSizePercent(0.05)
-                    .build()
-            }
-            .dispatcher(Dispatchers.IO)
-            .crossfade(false)
-            .build()
-    }
     val haptics = LocalHapticFeedback.current
     val persistedPlaylist by useCases.observeHomePreferences().collectAsState(initial = "")
     var tab by remember { mutableStateOf(HomeTab.VIDEOS) }
@@ -347,7 +385,7 @@ private fun Home(
                 )
             } else {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = bg),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
                     title = {
                         if (openedFolder != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -407,7 +445,13 @@ private fun Home(
                             FilterChip(
                                 selected = folderFilter == "كل المجلدات",
                                 onClick = { folderFilter = "كل المجلدات" },
-                                label = { Text("الكل", fontSize = 12.sp) }
+                                label = { Text("الكل", fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color(0xFF3E2973),
+                                    selectedContainerColor = Color(0xFF3E2973),
+                                    labelColor = Color.White,
+                                    selectedLabelColor = Color.White
+                                )
                             )
                         }
                         videos.map { it.folder }.distinct().take(6).forEach { folder ->
@@ -415,7 +459,13 @@ private fun Home(
                                 FilterChip(
                                     selected = folderFilter == folder,
                                     onClick = { folderFilter = folder },
-                                    label = { Text(folder, fontSize = 12.sp) }
+                                    label = { Text(folder, fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color(0xFF3E2973),
+                                        selectedContainerColor = Color(0xFF3E2973),
+                                        labelColor = Color.White,
+                                        selectedLabelColor = Color.White
+                                    )
                                 )
                             }
                         }
@@ -428,7 +478,7 @@ private fun Home(
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
-                                CompactVideoCard(vid, useCases, imageLoader, accent, open)
+                                CompactVideoCard(vid, useCases, accent, open)
                             }
                         }
                     }
@@ -448,7 +498,7 @@ private fun Home(
                     item { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
                     items(historyVideos, key = { "tab_hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
-                        VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
+                        VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                             onInfo = { infoVideo = vid },
@@ -477,7 +527,7 @@ private fun Home(
                 }
             } else {
                 items(visible, key = { it.uri }, contentType = { "video_item" }) { vid ->
-                    VideoRow(vid, useCases, imageLoader, accent, surface, selectedIds.contains(vid.id),
+                    VideoRow(vid, useCases, accent, surface, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                         onInfo = { infoVideo = vid },
@@ -554,26 +604,26 @@ private fun Home(
 }
 
 @Composable
-private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: ImageLoader, modifier: Modifier = Modifier, accent: Color) {
+private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier = Modifier, accent: Color) {
     val context = LocalContext.current
     val saved by useCases.loadResume(video.uri.toString()).collectAsState(initial = null)
     val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
+    var thumbnail by remember(video.id) { mutableStateOf<ImageBitmap?>(VideoThumbnailCache.get(video.id)) }
 
-    Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
-        val request = remember(video.uri) {
-            ImageRequest.Builder(context)
-                .data(video.uri)
-                .size(Size(320, 180))
-                .crossfade(false)
-                .build()
+    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
+        DisposableEffect(context, video.id, video.uri) {
+            val disposed = java.util.concurrent.atomic.AtomicBoolean(false)
+            val job = VideoThumbnailCache.load(context, video.id, video.uri) { bitmap ->
+                if (!disposed.get()) thumbnail = bitmap
+            }
+            onDispose {
+                disposed.set(true)
+                job.cancel(true)
+            }
         }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            imageLoader = imageLoader,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+        thumbnail?.let {
+            Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
         if (progress > 0.02f) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(0.25f))) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
@@ -582,20 +632,19 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, imageLoader: Image
         Row(
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .background(Color(0xCC000000), RoundedCornerShape(3.dp))
+                .padding(horizontal = 5.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(format(video.duration), color = Color.White, fontSize = 10.sp)
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
         }
     }
 }
 
 @Composable
-private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, imageLoader: ImageLoader, accent: Color, open: (Video) -> Unit) {
+private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, open: (Video) -> Unit) {
     Column(Modifier.width(156.dp).clickable { open(video) }) {
-        Thumbnail(video, useCases, imageLoader, Modifier.fillMaxWidth().height(88.dp), accent)
+        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(88.dp), accent)
         Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
@@ -605,7 +654,6 @@ private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, imageLoader
 private fun VideoRow(
     video: Video,
     useCases: PlayerUseCases,
-    imageLoader: ImageLoader,
     accent: Color,
     surface: Color,
     isSelected: Boolean,
@@ -622,22 +670,23 @@ private fun VideoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isSelected) accent.copy(alpha = 0.16f) else Color.Transparent)
-            .border(if (isSelected) 1.dp else 0.dp, if (isSelected) accent else Color.Transparent, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (isSelected) accent.copy(alpha = 0.16f) else surface)
+            .border(if (isSelected) 1.dp else 0.dp, if (isSelected) accent else Color.Transparent, RoundedCornerShape(6.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.Top
     ) {
         Box {
-            Thumbnail(video, useCases, imageLoader, Modifier.size(120.dp, 68.dp), accent)
+            Thumbnail(video, useCases, Modifier.size(124.dp, 70.dp), accent)
             if (isSelected) {
                 Icon(Icons.Default.CheckCircle, null, tint = accent, modifier = Modifier.align(Alignment.TopStart).padding(3.dp).size(18.dp).background(Color.Black, CircleShape))
             }
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
             Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text("${video.folder}  •  \u2066${video.size / 1024 / 1024} MB\u2069", color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+            val sizeText = String.format(Locale.US, "%.1f MB", video.size / (1024f * 1024f))
+            Text("${video.folder} • \u2066${sizeText}\u2069", color = Color.Gray, fontSize = 11.sp, maxLines = 1)
         }
         Box {
             IconButton({ showMenu = true }, modifier = Modifier.size(32.dp)) {
@@ -695,12 +744,13 @@ private fun Settings(
     setTheme: (Int) -> Unit,
     accent: Color,
     bg: Color,
+    surface: Color,
     back: () -> Unit
 ) {
     BackHandler(enabled = true, onBack = back)
     val swatches = listOf(
         Triple("أسود OLED", Color(0xFF000000), Color(0xFFFF6D00)),
-        Triple("بنفسجي", Color(0xFF241238), Color(0xFFB388FF)),
+        Triple("بنفسجي", Color(0xFF241744), Color(0xFF8C61FF)),
         Triple("داكن", Color(0xFF1A1C1E), Color(0xFF90CAF9)),
         Triple("أزرق ليلي", Color(0xFF0A192F), Color(0xFF38BDF8))
     )
@@ -708,7 +758,7 @@ private fun Settings(
         containerColor = bg,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = bg),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
                 title = { Text("الإعدادات والمظهر", fontSize = 18.sp) },
                 navigationIcon = { IconButton(back) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) } }
             )
@@ -758,4 +808,4 @@ private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -
     }
 }
 
-fun format(ms: Long): String = String.format("%d:%02d", TimeUnit.MILLISECONDS.toMinutes(ms), TimeUnit.MILLISECONDS.toSeconds(ms) % 60)
+fun format(ms: Long): String = String.format(Locale.US, "%d:%02d", TimeUnit.MILLISECONDS.toMinutes(ms), TimeUnit.MILLISECONDS.toSeconds(ms) % 60)

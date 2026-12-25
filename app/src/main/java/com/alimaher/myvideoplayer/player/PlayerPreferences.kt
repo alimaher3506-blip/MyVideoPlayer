@@ -81,13 +81,24 @@ class PlayerPreferencesRepository(private val context: Context) {
 
     private val defaults = PlayerSettings()
     private val homePrefsKey = stringPreferencesKey("home_prefs")
+    private val recentlyWatchedKey = stringPreferencesKey("recently_watched")
     private val themeKey = intPreferencesKey("app_theme")
     private val safePreferences = context.playerDataStore.data.catch { error ->
         if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw error
     }
     val homePreferences: Flow<String> = safePreferences.map { it[homePrefsKey] ?: "" }
-    val theme: Flow<Int> = safePreferences.map { it[themeKey] ?: 0 }
+    val recentlyWatched: Flow<List<String>> = safePreferences.map { prefs ->
+        prefs[recentlyWatchedKey].orEmpty().split('\n').filter(String::isNotBlank)
+    }
+    val theme: Flow<Int> = safePreferences.map { it[themeKey] ?: 1 }
     suspend fun saveHomePreferences(value: String) { context.playerDataStore.edit { it[homePrefsKey] = value } }
+    suspend fun recordRecentlyWatched(uri: String) {
+        context.playerDataStore.edit { prefs ->
+            val existing = prefs[recentlyWatchedKey].orEmpty().split('\n').filter(String::isNotBlank)
+            prefs[recentlyWatchedKey] = (listOf(uri) + existing.filterNot { it == uri }).take(500).joinToString("\n")
+        }
+    }
+    suspend fun clearRecentlyWatched() { context.playerDataStore.edit { it.remove(recentlyWatchedKey) } }
     suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 3) } }
 
     val settings: Flow<PlayerSettings> = safePreferences.map { p ->
