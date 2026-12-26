@@ -559,7 +559,7 @@ private fun XPlayerControls(
                 }
             }
             AnimatedVisibility(visible = toolsExpanded) {
-                SleepTimerPill(s, onClick = { showSleepDrawer = true })
+                SleepTimerPill(s, vm, onClick = { showSleepDrawer = true })
             }
             ValuePill(
                 label = speedLabel(s.speed),
@@ -846,7 +846,7 @@ private fun ValuePill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SleepTimerPill(s: PlayerUiState.Ready, onClick: () -> Unit) {
+private fun SleepTimerPill(s: PlayerUiState.Ready, vm: PlayerViewModel, onClick: () -> Unit) {
     var secondsRemaining by remember(s.uri) { mutableLongStateOf(0L) }
     LaunchedEffect(s.sleepTimerRemainingMs) {
         val initial = s.sleepTimerRemainingMs
