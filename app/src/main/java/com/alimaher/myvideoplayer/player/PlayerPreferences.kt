@@ -180,6 +180,26 @@ class PlayerPreferencesRepository(private val context: Context) {
         )
     }
 
+    val allResumePositions: Flow<Map<String, Long>> = safePreferences.map { prefs ->
+        val result = mutableMapOf<String, Long>()
+        for ((key, value) in prefs.asMap()) {
+            val name = key.name
+            if (name.startsWith("resume_") &&
+                !name.startsWith("resume_speed_") &&
+                !name.startsWith("resume_aspect_") &&
+                !name.startsWith("resume_brightness_") &&
+                value is Long
+            ) {
+                val id = name.removePrefix("resume_")
+                runCatching {
+                    val uriBytes = Base64.decode(id, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                    result[String(uriBytes)] = value
+                }
+            }
+        }
+        result
+    }
+
     suspend fun savePlayback(uri: String, value: SavedPlayback) {
         val id = Base64.encodeToString(uri.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         context.playerDataStore.edit { p ->

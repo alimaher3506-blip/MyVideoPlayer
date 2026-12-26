@@ -363,6 +363,7 @@ private fun Home(
     val historyVideos = remember(videos, watchedUris) {
         watchedUris.mapNotNull { uriStr -> videos.firstOrNull { it.uri.toString() == uriStr } }
     }
+    val resumePositions by useCases.observeAllResumePositions().collectAsState(initial = emptyMap())
     val availableFolders = remember(videos) {
         videos.map { it.folder }.distinct().take(6)
     }
@@ -530,7 +531,7 @@ private fun Home(
                     item(key = "recently_watched_list", contentType = "recently_watched_list") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "compact_video_card" }) { vid ->
-                                CompactVideoCard(vid, useCases, accent, showVideoCardBorders, open)
+                                CompactVideoCard(vid, resumePositions, accent, showVideoCardBorders, open)
                             }
                         }
                     }
@@ -550,7 +551,7 @@ private fun Home(
                     item(key = "empty_history", contentType = "empty_state") { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
                     items(historyVideos, key = { it.id }, contentType = { "video_row" }) { vid ->
-                        VideoRow(vid, useCases, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
+                        VideoRow(vid, resumePositions, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                             onInfo = { infoVideo = vid },
@@ -579,7 +580,7 @@ private fun Home(
                 }
             } else {
                 items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
-                    VideoRow(vid, useCases, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
+                    VideoRow(vid, resumePositions, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                         onInfo = { infoVideo = vid },
@@ -656,10 +657,8 @@ private fun Home(
 }
 
 @Composable
-private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier = Modifier, accent: Color) {
+private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifier, accent: Color) {
     val context = LocalContext.current
-    val saved by useCases.loadResume(video.uri.toString()).collectAsState(initial = null)
-    val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
     val cachedThumbnail = VideoThumbnailCache.get(video.id)
     val thumbnail by produceState(initialValue = cachedThumbnail, key1 = video.id) {
         if (cachedThumbnail == null) {
@@ -691,7 +690,10 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
 }
 
 @Composable
-private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, showVideoCardBorders: Boolean, open: (Video) -> Unit) {
+private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, accent: Color, showVideoCardBorders: Boolean, open: (Video) -> Unit) {
+    val progress = remember(video.id, video.duration, resumePositions) {
+        if (video.duration > 0) ((resumePositions[video.uri.toString()] ?: 0L).toFloat() / video.duration).coerceIn(0f, 1f) else 0f
+    }
     Column(
         Modifier.width(128.dp).height(72.dp)
             .background(Color(0xFF121212), videoRowShape)
@@ -699,7 +701,7 @@ private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Col
             .clip(videoRowShape)
             .clickable { open(video) }
     ) {
-        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(48.dp), accent)
+        Thumbnail(video, progress, Modifier.fillMaxWidth().height(48.dp), accent)
         Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
     }
 }
@@ -708,7 +710,7 @@ private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Col
 @Composable
 private fun VideoRow(
     video: Video,
-    useCases: PlayerUseCases,
+    resumePositions: Map<String, Long>,
     accent: Color,
     surface: Color,
     showVideoCardBorders: Boolean,
@@ -722,6 +724,9 @@ private fun VideoRow(
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
+    val progress = remember(video.id, video.duration, resumePositions) {
+        if (video.duration > 0) ((resumePositions[video.uri.toString()] ?: 0L).toFloat() / video.duration).coerceIn(0f, 1f) else 0f
+    }
     var showMenu by remember { mutableStateOf(false) }
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
@@ -745,7 +750,7 @@ private fun VideoRow(
         verticalAlignment = Alignment.Top
     ) {
         Box {
-            Thumbnail(video, useCases, Modifier.size(124.dp, 70.dp), accent)
+            Thumbnail(video, progress, Modifier.size(124.dp, 70.dp), accent)
             if (isSelected) {
                 Icon(Icons.Default.CheckCircle, null, tint = accent, modifier = Modifier.align(Alignment.TopStart).padding(3.dp).size(18.dp).background(Color.Black, CircleShape))
             }

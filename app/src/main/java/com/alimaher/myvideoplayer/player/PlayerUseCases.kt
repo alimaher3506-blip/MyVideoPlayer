@@ -19,6 +19,7 @@ class PlayerUseCases(context: Context) {
     suspend fun loadSettings(): PlayerSettings = repository.settings.first()
 
     fun loadResume(uri: String): Flow<SavedPlayback> = repository.savedPlayback(uri)
+    fun observeAllResumePositions(): Flow<Map<String, Long>> = repository.allResumePositions
 
     suspend fun updateSettings(change: (PlayerSettings) -> PlayerSettings, current: PlayerSettings) =
         repository.update(change, current)
