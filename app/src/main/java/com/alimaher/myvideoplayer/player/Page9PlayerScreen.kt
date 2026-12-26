@@ -39,7 +39,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -132,9 +131,12 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
     var gestureSpeed by remember { mutableStateOf(false) }
     var activeSideOsd by remember { mutableStateOf<String?>(null) }
     var osdTrigger by remember { mutableIntStateOf(0) }
-    var seekDirection by remember { mutableIntStateOf(0) }
-    var seekChevronFrame by remember { mutableIntStateOf(0) }
-    var seekTrigger by remember { mutableIntStateOf(0) }
+    var rewindVisible by remember { mutableStateOf(false) }
+    var rewindTrigger by remember { mutableIntStateOf(0) }
+    var rewindChevronFrame by remember { mutableIntStateOf(0) }
+    var forwardVisible by remember { mutableStateOf(false) }
+    var forwardTrigger by remember { mutableIntStateOf(0) }
+    var forwardChevronFrame by remember { mutableIntStateOf(0) }
     var playPulse by remember { mutableIntStateOf(0) }
     var showPlayPulse by remember { mutableStateOf(false) }
     val screenshotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -176,15 +178,27 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
         }
     }
 
-    LaunchedEffect(seekTrigger) {
-        if (seekDirection != 0) {
-            seekChevronFrame = 0
+    LaunchedEffect(rewindTrigger) {
+        if (rewindVisible) {
+            rewindChevronFrame = 0
             repeat(3) {
                 delay(80)
-                seekChevronFrame = it + 1
+                rewindChevronFrame = it + 1
             }
             delay(500)
-            seekDirection = 0
+            rewindVisible = false
+        }
+    }
+
+    LaunchedEffect(forwardTrigger) {
+        if (forwardVisible) {
+            forwardChevronFrame = 0
+            repeat(3) {
+                delay(80)
+                forwardChevronFrame = it + 1
+            }
+            delay(500)
+            forwardVisible = false
         }
     }
 
@@ -263,8 +277,14 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                             var verticalDelta = 0f
                             var initialValue = 0f
                             var isRightHalf = false
+                            var ignoreVerticalDrag = false
                             detectVerticalDragGestures(
                                 onDragStart = { offset ->
+                                    ignoreVerticalDrag = false
+                                    if (offset.y < size.height * 0.10f || offset.y > size.height * 0.88f) {
+                                        ignoreVerticalDrag = true
+                                        return@detectVerticalDragGestures
+                                    }
                                     verticalDelta = 0f
                                     isRightHalf = offset.x > size.width * 0.5f
                                     initialValue = if (isRightHalf) {
@@ -276,6 +296,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                     }
                                 },
                                 onVerticalDrag = { change, amount ->
+                                    if (ignoreVerticalDrag) return@detectVerticalDragGestures
                                     change.consume()
                                     verticalDelta += amount
                                     val fraction = -verticalDelta / (size.height * 0.65f)
@@ -302,12 +323,12 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                             showPlayPulse = true
                                             playPulse++
                                         } else if (point.x < size.width * 0.35f) {
-                                            seekDirection = -1
-                                            seekTrigger++
+                                            rewindVisible = true
+                                            rewindTrigger++
                                             vm.dispatch(PlayerEvent.SeekBy(-10_000L))
                                         } else {
-                                            seekDirection = 1
-                                            seekTrigger++
+                                            forwardVisible = true
+                                            forwardTrigger++
                                             vm.dispatch(PlayerEvent.SeekBy(10_000L))
                                         }
                                     }
@@ -341,14 +362,14 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     VolumeBrightnessPill(
                         icon = Icons.Default.BrightnessHigh,
                         progress = current.brightness,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
                     VolumeBrightnessPill(
                         icon = Icons.Default.VolumeUp,
                         progress = current.volume,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp)
                     )
                 }
 
@@ -371,25 +392,38 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                 }
 
                 AnimatedVisibility(
-                    visible = !current.locked && !cleanCaptureInProgress && seekDirection != 0,
+                    visible = !current.locked && !cleanCaptureInProgress && rewindVisible,
                     enter = fadeIn(tween(350)),
                     exit = fadeOut(tween(350)),
-                    modifier = Modifier.align(if (seekDirection < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                        .fillMaxHeight().fillMaxWidth(0.35f)
+                    modifier = Modifier.align(Alignment.CenterStart)
                 ) {
-                    Column(
-                        Modifier.fillMaxSize().background(Color(0x591C1C1E)),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    Box(
+                        Modifier.fillMaxHeight().fillMaxWidth(0.32f)
+                            .background(Color(0x38FFFFFF), RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        val chevron = if (seekDirection < 0) "«" else "»"
-                        Text(
-                            chevron.repeat(seekChevronFrame.coerceAtLeast(1)),
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text("10s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("«".repeat(rewindChevronFrame.coerceAtLeast(1)), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("10s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = !current.locked && !cleanCaptureInProgress && forwardVisible,
+                    enter = fadeIn(tween(350)),
+                    exit = fadeOut(tween(350)),
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                ) {
+                    Box(
+                        Modifier.fillMaxHeight().fillMaxWidth(0.32f)
+                            .background(Color(0x38FFFFFF), RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("»".repeat(forwardChevronFrame.coerceAtLeast(1)), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("10s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 
@@ -417,7 +451,8 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                             cleanCaptureInProgress = true
                             vm.dispatch(PlayerEvent.HideControls)
                             activeSideOsd = null
-                            seekDirection = 0
+                            rewindVisible = false
+                            forwardVisible = false
                             showPlayPulse = false
                             gestureSpeed = false
                             captureScope.launch {
@@ -448,7 +483,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                             .noRippleClickable { lockedUnlockVisible = false; vm.dispatch(PlayerEvent.Unlock) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Lock, "فتح القفل", tint = Color(0xFF8C61FF), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Default.Lock, "فتح القفل", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     }
                 }
 
@@ -498,7 +533,6 @@ private fun XPlayerControls(
     onBack: () -> Unit,
     onCleanScreenshot: () -> Unit
 ) {
-    var toolsExpanded by remember { mutableStateOf(false) }
     var showSpeedDrawer by remember { mutableStateOf(false) }
     var showSleepDrawer by remember { mutableStateOf(false) }
     var sleepMinutes by remember(s.uri, s.sleepTimerRemainingMs) {
@@ -508,6 +542,12 @@ private fun XPlayerControls(
     var reordering by remember { mutableStateOf(false) }
     var playlist by remember(queue) { mutableStateOf(queue) }
     var backgroundActive by remember { mutableStateOf(false) }
+    val defaultToolbarOrder = listOf("speed", "sleep", "background", "mute", "orientation", "screenshot")
+    val configuredToolbarOrder = s.settings.toolbarOrder.split(',')
+        .map { it.trim() }
+        .filter { it in defaultToolbarOrder }
+        .distinct()
+    val toolbarOrder = configuredToolbarOrder + defaultToolbarOrder.filterNot(configuredToolbarOrder::contains)
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -546,46 +586,45 @@ private fun XPlayerControls(
         }
 
         Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 80.dp, start = 14.dp, end = 14.dp).height(38.dp),
+            Modifier.align(if (s.settings.toolbarAlignRight) Alignment.TopEnd else Alignment.TopStart)
+                .padding(top = 80.dp, start = 14.dp, end = 14.dp).height(38.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ToolCircle(onClick = { toolsExpanded = !toolsExpanded }, size = 28) {
-                Icon(Icons.Default.ChevronLeft, null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            AnimatedVisibility(visible = toolsExpanded) {
-                ToolCircle(onClick = onCleanScreenshot) {
-                    Icon(Icons.Default.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(19.dp))
+            toolbarOrder.forEach { tool ->
+                when (tool) {
+                    "speed" -> ValuePill(
+                        label = speedLabel(s.speed),
+                        selected = s.speed != 1.0f,
+                        onClick = { showSpeedDrawer = true }
+                    )
+                    "sleep" -> SleepTimerPill(s, vm, onClick = { showSleepDrawer = true })
+                    "background" -> ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
+                        Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    "mute" -> ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
+                        Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    "orientation" -> ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
+                        val orientationIcon = when (s.orientationMode) {
+                            1 -> Icons.Default.ScreenLockLandscape
+                            2 -> Icons.Default.ScreenLockPortrait
+                            else -> Icons.Default.ScreenRotation
+                        }
+                        Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    "screenshot" -> ToolCircle(onClick = onCleanScreenshot) {
+                        Icon(Icons.Default.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    else -> Unit
                 }
-            }
-            AnimatedVisibility(visible = toolsExpanded) {
-                SleepTimerPill(s, vm, onClick = { showSleepDrawer = true })
-            }
-            ValuePill(
-                label = speedLabel(s.speed),
-                selected = s.speed != 1.0f,
-                onClick = { showSpeedDrawer = true }
-            )
-            ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
-                Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(19.dp))
-            }
-            ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
-                Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
-            }
-            ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
-                val orientationIcon = when (s.orientationMode) {
-                    1 -> Icons.Default.ScreenLockLandscape
-                    2 -> Icons.Default.ScreenLockPortrait
-                    else -> Icons.Default.ScreenRotation
-                }
-                Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
             }
         }
 
-        BottomSeekbar(s, vm, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 70.dp))
+        BottomSeekbar(s, vm, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 84.dp))
 
         BoxWithConstraints(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp).padding(bottom = 10.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(54.dp).padding(bottom = 24.dp)
         ) {
             PlayerIcon(Icons.Default.AspectRatio, 22, "نسبة العرض", Modifier.align(Alignment.CenterStart).padding(start = 14.dp).noRippleClickable {
                     val next = when (s.aspectMode) { "fit" -> "fill"; "fill" -> "zoom"; else -> "fit" }
@@ -606,7 +645,7 @@ private fun XPlayerControls(
         }
 
         Box(
-            Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 18.dp).size(40.dp)
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 14.dp, bottom = 24.dp).size(40.dp)
                 .noRippleClickable { vm.dispatch(PlayerEvent.Lock) },
             contentAlignment = Alignment.Center
         ) {
@@ -648,7 +687,7 @@ private fun XPlayerControls(
                             val label = "${speedLabel(speed).dropLast(1)}x"
                             Box(
                                 Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp))
-                                    .background(if (s.speed == speed) Color(0xFF8E54E9) else Color(0x2EFFFFFF))
+                                    .background(if (s.speed == speed) MaterialTheme.colorScheme.primary else Color(0x2EFFFFFF))
                                     .clickable { vm.dispatch(PlayerEvent.SetSpeed(speed)) },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -848,15 +887,16 @@ private fun ValuePill(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun SleepTimerPill(s: PlayerUiState.Ready, vm: PlayerViewModel, onClick: () -> Unit) {
     var secondsRemaining by remember(s.uri) { mutableLongStateOf(0L) }
-    LaunchedEffect(s.sleepTimerRemainingMs) {
-        val initial = s.sleepTimerRemainingMs
-        if (initial == null) {
+    LaunchedEffect(s.sleepTimerEndElapsedMs) {
+        val endElapsedMs = s.sleepTimerEndElapsedMs
+        if (endElapsedMs == null) {
             secondsRemaining = 0L
         } else {
-            secondsRemaining = (initial + 999L) / 1_000L
-            while (secondsRemaining > 0L) {
-                delay(1_000L)
-                secondsRemaining--
+            while (true) {
+                val remainingMs = (endElapsedMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                secondsRemaining = (remainingMs + 999L) / 1_000L
+                if (remainingMs == 0L) break
+                delay(500L)
             }
             vm.dispatch(PlayerEvent.SleepTimerFinished)
         }
@@ -980,7 +1020,7 @@ private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerV
                     Text("قائمة التشغيل", color = Color.White, fontWeight = FontWeight.Bold)
                     queue.forEach { video ->
                         TextButton({ vm.dispatch(PlayerEvent.Open(video.uri, video.name)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
-                            Text(video.name, color = if (video.uri == s.uri) Color(0xFF9C6ADE) else Color.White, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                            Text(video.name, color = if (video.uri == s.uri) MaterialTheme.colorScheme.primary else Color.White, maxLines = 1, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
