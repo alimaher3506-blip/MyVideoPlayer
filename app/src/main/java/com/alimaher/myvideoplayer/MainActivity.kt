@@ -20,6 +20,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -190,14 +194,19 @@ class MainActivity : ComponentActivity() {
         var videos by remember { mutableStateOf(emptyList<Video>()) }
         var page by rememberSaveable { mutableStateOf(Page.HOME) }
         var selectedUri by rememberSaveable { mutableStateOf<String?>(null) }
+        var splashVisible by rememberSaveable { mutableStateOf(true) }
         val selected = videos.firstOrNull { it.uri.toString() == selectedUri }
         val context = LocalContext.current
         val activity = context as? ComponentActivity
         val useCases = remember(context) { PlayerUseCases(context) }
         val scope = rememberCoroutineScope()
         val settings by useCases.observeSettings().collectAsState(initial = PlayerSettings())
-        val theme by useCases.observeTheme().collectAsState(initial = 4)
+        val theme by useCases.observeTheme().collectAsState(initial = 1)
         val watchedUris by useCases.observeRecentlyWatched().collectAsState(initial = emptyList())
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(180)
+            splashVisible = false
+        }
         DisposableEffect(page, activity) {
             if (page != Page.PLAYER) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             onDispose { }
@@ -217,44 +226,61 @@ class MainActivity : ComponentActivity() {
 
         val (bgColor, surfaceColor, accentColor) = when (theme) {
             0 -> Triple(Color(0xFF000000), Color(0xFF121212), Color(0xFFFF6D00))
-            1 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
+            1 -> Triple(Color(0xFF3A1600), Color(0xFF572200), Color(0xFFFF8F00))
             2 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
             3 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
-            4 -> Triple(Color(0xFF3A1600), Color(0xFF572200), Color(0xFFFF8F00))
+            4 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
             else -> Triple(Color(0xFF3A1600), Color(0xFF572200), Color(0xFFFF8F00))
         }
 
         MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White, outline = if (theme == 0) Color(0xFF2C2C2C) else accentColor.copy(alpha = 0.35f))) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Box(Modifier.fillMaxSize().background(bgColor)) {
-                when (page) {
-                    Page.HOME -> Home(
-                        videos = videos,
-                        watchedUris = watchedUris,
-                        useCases = useCases,
-                        showVideoCardBorders = settings.showVideoCardBorders,
-                        refresh = { videos = queryVideos() },
-                        open = { v ->
-                            selectedUri = v.uri.toString()
-                            scope.launch { useCases.recordRecentlyWatched(v.uri.toString()) }
-                            page = Page.PLAYER
-                        },
-                        onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
-                        settings = { page = Page.SETTINGS },
-                        accent = accentColor,
-                        bg = bgColor,
-                        surface = surfaceColor
-                    )
-                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, bgColor, surfaceColor) { page = Page.HOME }
-                    Page.PLAYER -> {
-                        val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
-                        playerVideo?.let {
+                    when (page) {
+                        Page.HOME -> Home(
+                            videos = videos,
+                            watchedUris = watchedUris,
+                            useCases = useCases,
+                            showVideoCardBorders = settings.showVideoCardBorders,
+                            refresh = { videos = queryVideos() },
+                            open = { v ->
+                                selectedUri = v.uri.toString()
+                                scope.launch { useCases.recordRecentlyWatched(v.uri.toString()) }
+                                page = Page.PLAYER
+                            },
+                            onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
+                            settings = { page = Page.SETTINGS },
+                            accent = accentColor,
+                            bg = bgColor,
+                            surface = surfaceColor
+                        )
+                        Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, bgColor, surfaceColor) { page = Page.HOME }
+                        Page.PLAYER -> {
+                            val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
+                            playerVideo?.let {
                                 Page9PlayerScreen(video = it, queue = videos, onBack = { page = Page.HOME })
                             }
                         }
                     }
+                    AnimatedVisibility(
+                        visible = splashVisible,
+                        exit = fadeOut(tween(220)),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(Modifier.fillMaxSize().background(bgColor), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Box(
+                                    Modifier.size(88.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFFFF8F00)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, "Nova Player", tint = Color.White, modifier = Modifier.size(72.dp))
+                                }
+                                Text("Nova Player", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
-                }
+            }
         }
     }
 }
@@ -783,11 +809,25 @@ private fun Settings(
     BackHandler(enabled = true, onBack = back)
     val swatches = listOf(
         Triple("أسود OLED", Color(0xFF000000), Color(0xFFFF6D00)),
-        Triple("بنفسجي", Color(0xFF241744), Color(0xFF8C61FF)),
+        Triple("برتقالي زاهي", Color(0xFF572200), Color(0xFFFF8F00)),
         Triple("داكن", Color(0xFF121316), Color(0xFF64B5F6)),
         Triple("أزرق ليلي", Color(0xFF071324), Color(0xFF38BDF8)),
-        Triple("برتقالي زاهي", Color(0xFF572200), Color(0xFFFF8F00))
+        Triple("بنفسجي", Color(0xFF241744), Color(0xFF8C61FF))
     )
+    val toolbarTools = listOf(
+        "speed" to "السرعة",
+        "sleep" to "مؤقت النوم",
+        "background" to "التشغيل في الخلفية",
+        "mute" to "كتم الصوت",
+        "orientation" to "تدوير الشاشة",
+        "screenshot" to "لقطة الشاشة"
+    )
+    val defaultToolbarOrder = toolbarTools.map { it.first }
+    val configuredToolbarOrder = settings.toolbarOrder.split(',')
+        .map { it.trim() }
+        .filter { it in defaultToolbarOrder }
+        .distinct()
+    val toolbarOrder = configuredToolbarOrder + defaultToolbarOrder.filterNot(configuredToolbarOrder::contains)
     Scaffold(
         containerColor = bg,
         topBar = {
@@ -798,40 +838,133 @@ private fun Settings(
             )
         }
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             item(key = "theme_settings", contentType = "theme_settings") {
-                Text("المظهر والألوان (تطبيق فوري)", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-                    swatches.forEachIndexed { index, (label, cardColor, cardBorder) ->
-                        item(key = "theme_$index", contentType = "theme_swatch") {
-                            Box(
-                                Modifier
-                                    .size(88.dp, 58.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(cardColor)
-                                    .border(if (theme == index) 2.5.dp else 1.dp, cardBorder, RoundedCornerShape(12.dp))
-                                    .clickable { setTheme(index) }
-                            ) {
-                                Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = surface
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsSectionHeader(Icons.Default.Palette, "المظهر والثيمات", accent)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            swatches.forEachIndexed { index, (label, cardColor, cardBorder) ->
+                                item(key = "theme_$index", contentType = "theme_swatch") {
+                                    Box(
+                                        Modifier
+                                            .size(88.dp, 58.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(cardColor)
+                                            .border(if (theme == index) 2.5.dp else 1.dp, cardBorder, RoundedCornerShape(12.dp))
+                                            .clickable { setTheme(index) }
+                                    ) {
+                                        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+                                    }
+                                }
+                            }
+                        }
+                        SettingSwitch("إظهار حدود بطاقات الفيديو", settings.showVideoCardBorders) { update { s -> s.copy(showVideoCardBorders = it) } }
+                    }
+                }
+            }
+            item(key = "toolbar_settings", contentType = "toolbar_settings") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = surface
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsSectionHeader(Icons.Default.Tune, "شريط أدوات المشغل", accent)
+                        Text("موضع شريط الأدوات", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(true to "يمين الشاشة", false to "يسار الشاشة").forEach { (alignRight, label) ->
+                                Box(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                        .background(if (settings.toolbarAlignRight == alignRight) accent else Color.White.copy(alpha = 0.08f))
+                                        .clickable { update { s -> s.copy(toolbarAlignRight = alignRight) } }
+                                        .padding(vertical = 11.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(label, color = Color.White, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                        toolbarOrder.forEachIndexed { index, tool ->
+                            val label = toolbarTools.first { it.first == tool }.second
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                IconButton(
+                                    onClick = {
+                                        val reordered = toolbarOrder.toMutableList()
+                                        val movedTool = reordered.removeAt(index)
+                                        reordered.add(index - 1, movedTool)
+                                        update { s -> s.copy(toolbarOrder = reordered.joinToString(",")) }
+                                    },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowUp, "تحريك $label للأعلى", tint = if (index > 0) Color.White else Color.Gray)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val reordered = toolbarOrder.toMutableList()
+                                        val movedTool = reordered.removeAt(index)
+                                        reordered.add(index + 1, movedTool)
+                                        update { s -> s.copy(toolbarOrder = reordered.joinToString(",")) }
+                                    },
+                                    enabled = index < toolbarOrder.lastIndex
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, "تحريك $label للأسفل", tint = if (index < toolbarOrder.lastIndex) Color.White else Color.Gray)
+                                }
                             }
                         }
                     }
                 }
             }
-            item(key = "show_video_card_borders", contentType = "setting_switch") { SettingSwitch("إظهار حدود بطاقات الفيديو", settings.showVideoCardBorders) { update { s -> s.copy(showVideoCardBorders = it) } } }
-            item(key = "playback_heading", contentType = "section_heading") { Text("التشغيل", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
-            item(key = "remember_position", contentType = "setting_switch") { SettingSwitch("استكمال التشغيل تلقائياً", settings.rememberPosition) { update { s -> s.copy(rememberPosition = it) } } }
-            item(key = "remember_speed", contentType = "setting_switch") { SettingSwitch("تذكر سرعة التشغيل", settings.rememberSpeed) { update { s -> s.copy(rememberSpeed = it) } } }
-            item(key = "remember_brightness", contentType = "setting_switch") { SettingSwitch("تذكر مستوى السطوع", settings.rememberBrightness) { update { s -> s.copy(rememberBrightness = it) } } }
-            item(key = "auto_hide_controls", contentType = "setting_switch") { SettingSwitch("إخفاء الأزرار تلقائياً", settings.autoHideControls) { update { s -> s.copy(autoHideControls = it) } } }
-            item(key = "show_live_clock", contentType = "setting_switch") { SettingSwitch("إظهار الساعة الحالية HH:mm", settings.showLiveClock) { update { s -> s.copy(showLiveClock = it) } } }
-            item(key = "show_remaining_time", contentType = "setting_switch") { SettingSwitch("إظهار الوقت المتبقي -MM:SS", settings.showRemainingTime) { update { s -> s.copy(showRemainingTime = it) } } }
-            item(key = "gestures_heading", contentType = "section_heading") { Text("الإيماءات", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
-            item(key = "edge_volume", contentType = "setting_switch") { SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } } }
-            item(key = "edge_brightness", contentType = "setting_switch") { SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } } }
-            item(key = "double_tap_seek", contentType = "setting_switch") { SettingSwitch("النقر المزدوج للتقديم/الإيقاف", settings.doubleTapSeek) { update { s -> s.copy(doubleTapSeek = it) } } }
-            item(key = "long_press_speed", contentType = "setting_switch") { SettingSwitch("الضغط المطول للتسريع (2x)", settings.longPressSpeed) { update { s -> s.copy(longPressSpeed = it) } } }
+            item(key = "playback_settings", contentType = "playback_settings") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = surface
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionHeader(Icons.Default.PlayCircleFilled, "التشغيل", accent)
+                        SettingSwitch("استكمال التشغيل تلقائياً", settings.rememberPosition) { update { s -> s.copy(rememberPosition = it) } }
+                        SettingSwitch("تذكر سرعة التشغيل", settings.rememberSpeed) { update { s -> s.copy(rememberSpeed = it) } }
+                        SettingSwitch("تذكر مستوى السطوع", settings.rememberBrightness) { update { s -> s.copy(rememberBrightness = it) } }
+                        SettingSwitch("إخفاء الأزرار تلقائياً", settings.autoHideControls) { update { s -> s.copy(autoHideControls = it) } }
+                        SettingSwitch("إظهار الساعة الحالية HH:mm", settings.showLiveClock) { update { s -> s.copy(showLiveClock = it) } }
+                        SettingSwitch("إظهار الوقت المتبقي -MM:SS", settings.showRemainingTime) { update { s -> s.copy(showRemainingTime = it) } }
+                    }
+                }
+            }
+            item(key = "gesture_settings", contentType = "gesture_settings") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = surface
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionHeader(Icons.Default.TouchApp, "الإيماءات", accent)
+                        SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } }
+                        SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } }
+                        SettingSwitch("النقر المزدوج للتقديم/الإيقاف", settings.doubleTapSeek) { update { s -> s.copy(doubleTapSeek = it) } }
+                        SettingSwitch("الضغط المطول للتسريع (2x)", settings.longPressSpeed) { update { s -> s.copy(longPressSpeed = it) } }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SettingsSectionHeader(icon: ImageVector, title: String, accent: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = accent, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(title, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 

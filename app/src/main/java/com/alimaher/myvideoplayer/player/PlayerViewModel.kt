@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -38,6 +39,7 @@ sealed interface PlayerUiState {
         val orientationLocked: Boolean = false, val orientationMode: Int = 0, val brightness: Float = 0.5f, val volume: Float = 0.5f,
         val sheet: PlayerSheet? = null, val loopA: Long? = null, val loopB: Long? = null,
         val message: String? = null, val sleepTimerRemainingMs: Long? = null,
+        val sleepTimerEndElapsedMs: Long? = null,
         val settings: PlayerSettings = PlayerSettings()
     ) : PlayerUiState
 }
@@ -180,9 +182,19 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
     private fun updateNumeric(change: (PlayerSettings) -> PlayerSettings) { viewModelScope.launch(Dispatchers.IO) { val c = useCases.loadSettings(); useCases.updateSettings(change, c) } }
     private fun setSleepTimer(valueMs: Long) {
         sleepTimerRunnable?.let(handler::removeCallbacks)
-        if (valueMs <= 0L) { ready()?.let { setState(it.copy(sleepTimerRemainingMs = null)) }; return }
-        ready()?.let { setState(it.copy(sleepTimerRemainingMs = valueMs)) }
-        sleepTimerRunnable = Runnable { controller?.pause(); ready()?.let { setState(it.copy(sleepTimerRemainingMs = null)) }; feedback("تم إيقاف التشغيل بواسطة مؤقت النوم") }
+        if (valueMs <= 0L) {
+            sleepTimerRunnable = null
+            ready()?.let { setState(it.copy(sleepTimerRemainingMs = null, sleepTimerEndElapsedMs = null)) }
+            return
+        }
+        val endElapsedMs = SystemClock.elapsedRealtime() + valueMs
+        ready()?.let { setState(it.copy(sleepTimerRemainingMs = valueMs, sleepTimerEndElapsedMs = endElapsedMs)) }
+        sleepTimerRunnable = Runnable {
+            controller?.pause()
+            sleepTimerRunnable = null
+            ready()?.let { setState(it.copy(sleepTimerRemainingMs = null, sleepTimerEndElapsedMs = null)) }
+            feedback("تم إيقاف التشغيل بواسطة مؤقت النوم")
+        }
         handler.postDelayed(sleepTimerRunnable!!, valueMs)
     }
     private fun saveResume(positionMs: Long? = null) { val uri=currentUri ?: return; val s=ready() ?: return; val position = positionMs ?: controller?.currentPosition?.coerceAtLeast(0L) ?: s.positionMs; viewModelScope.launch(Dispatchers.IO) { useCases.saveResume(uri.toString(), SavedPlayback(position, s.speed, s.aspectMode, s.brightness)) } }

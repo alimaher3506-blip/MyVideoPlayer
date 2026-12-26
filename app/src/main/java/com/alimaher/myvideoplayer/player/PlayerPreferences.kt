@@ -44,7 +44,9 @@ data class PlayerSettings(
     val aspectMode: String = "fit",
     val showLiveClock: Boolean = true,
     val showRemainingTime: Boolean = true,
-    val showVideoCardBorders: Boolean = false
+    val showVideoCardBorders: Boolean = false,
+    val toolbarAlignRight: Boolean = true,
+    val toolbarOrder: String = "speed,sleep,background,mute,orientation,screenshot"
 )
 
 data class SavedPlayback(val positionMs: Long = 0L, val speed: Float = 1f, val aspectMode: String = "fit", val brightness: Float = 0.5f)
@@ -79,6 +81,8 @@ class PlayerPreferencesRepository(private val context: Context) {
         val showLiveClock = booleanPreferencesKey("show_live_clock")
         val showRemainingTime = booleanPreferencesKey("show_remaining_time")
         val showVideoCardBorders = booleanPreferencesKey("show_video_card_borders")
+        val toolbarAlignRight = booleanPreferencesKey("toolbar_align_right")
+        val toolbarOrder = stringPreferencesKey("toolbar_order")
     }
 
     private val defaults = PlayerSettings()
@@ -132,7 +136,9 @@ class PlayerPreferencesRepository(private val context: Context) {
             aspectMode = p[K.aspect]?.takeIf { it in setOf("fit", "fill", "zoom") } ?: defaults.aspectMode,
             showLiveClock = p[K.showLiveClock] ?: defaults.showLiveClock,
             showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime,
-            showVideoCardBorders = p[K.showVideoCardBorders] ?: defaults.showVideoCardBorders
+            showVideoCardBorders = p[K.showVideoCardBorders] ?: defaults.showVideoCardBorders,
+            toolbarAlignRight = p[K.toolbarAlignRight] ?: defaults.toolbarAlignRight,
+            toolbarOrder = p[K.toolbarOrder]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder
         )
     }
 
@@ -167,6 +173,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.showLiveClock] = value.showLiveClock
             p[K.showRemainingTime] = value.showRemainingTime
             p[K.showVideoCardBorders] = value.showVideoCardBorders
+            p[K.toolbarAlignRight] = value.toolbarAlignRight
+            p[K.toolbarOrder] = value.toolbarOrder
         }
     }
 
