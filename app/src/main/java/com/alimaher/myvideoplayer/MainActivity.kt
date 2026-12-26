@@ -20,6 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -69,10 +71,30 @@ import java.nio.ByteBuffer
 import android.media.MediaCodec
 import java.util.Locale
 
-data class Video(val id: Long, val name: String, val uri: Uri, val size: Long, val duration: Long, val folder: String, val date: Long)
+data class Video(
+    val id: Long,
+    val name: String,
+    val uri: Uri,
+    val size: Long,
+    val duration: Long,
+    val folder: String,
+    val date: Long
+) {
+    val durationText: String = format(duration)
+    val sizeText: String = formatVideoSize(size)
+    val folderMetadata: String = "$folder • \u2066$sizeText\u2069"
+}
 enum class Page { HOME, SETTINGS, PLAYER }
 enum class HomeTab { VIDEOS, FOLDERS, HISTORY }
 enum class SortOption(val label: String) { NEWEST("الأحدث"), OLDEST("الأقدم"), NAME("الاسم"), SIZE("الحجم"), DURATION("المدة") }
+
+private val videoRowShape = RoundedCornerShape(6.dp)
+private val videoDurationBadgeShape = RoundedCornerShape(3.dp)
+private val folderRowShape = RoundedCornerShape(10.dp)
+private val videoRowBorder = BorderStroke(1.dp, Color(0xFF2C2C2C))
+private val videoRowNameStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+private val videoRowMetadataStyle = TextStyle(color = Color.Gray, fontSize = 11.sp)
+private val videoDurationStyle = TextStyle(color = Color.White, fontSize = 10.sp)
 
 suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Uri, sourceName: String): Result<Uri> = withContext(Dispatchers.IO) {
     runCatching {
@@ -593,8 +615,8 @@ private fun Home(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الاسم: ${v.name}", color = Color.White, fontSize = 13.sp)
                     Text("المجلد: ${v.folder}", color = Color.LightGray, fontSize = 12.sp)
-                    Text("الحجم: ${v.size / 1024 / 1024} MB", color = Color.LightGray, fontSize = 12.sp)
-                    Text("المدة: ${format(v.duration)}", color = Color.LightGray, fontSize = 12.sp)
+                    Text("الحجم: ${v.sizeText}", color = Color.LightGray, fontSize = 12.sp)
+                    Text("المدة: ${v.durationText}", color = Color.LightGray, fontSize = 12.sp)
                 }
             },
             confirmButton = { TextButton({ infoVideo = null }) { Text("إغلاق", color = accent) } }
@@ -638,20 +660,16 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
     val context = LocalContext.current
     val saved by useCases.loadResume(video.uri.toString()).collectAsState(initial = null)
     val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
-    var thumbnailRevision by remember(video.id) { mutableIntStateOf(0) }
-    val thumbnail = remember(video.id, thumbnailRevision) { VideoThumbnailCache.get(video.id) }
-
-    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
-        DisposableEffect(context, video.id, video.uri) {
-            val disposed = java.util.concurrent.atomic.AtomicBoolean(false)
-            val job = VideoThumbnailCache.load(context, video.id, video.uri) {
-                if (!disposed.get()) thumbnailRevision++
-            }
-            onDispose {
-                disposed.set(true)
-                job.cancel()
+    val cachedThumbnail = VideoThumbnailCache.get(video.id)
+    val thumbnail by produceState(initialValue = cachedThumbnail, key1 = video.id) {
+        if (cachedThumbnail == null) {
+            value = withContext(Dispatchers.IO) {
+                VideoThumbnailCache.load(context.applicationContext, video.id, video.uri)
             }
         }
+    }
+
+    Box(modifier.clip(videoRowShape).background(Color(0xFF1A1A1A))) {
         thumbnail?.let {
             Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
@@ -663,23 +681,22 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
         Row(
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(3.dp))
+                .background(Color(0xCC000000), videoDurationBadgeShape)
                 .padding(horizontal = 5.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(format(video.duration), color = Color.White, fontSize = 10.sp)
+            Text(video.durationText, style = videoDurationStyle)
         }
     }
 }
 
 @Composable
 private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, showVideoCardBorders: Boolean, open: (Video) -> Unit) {
-    val cardShape = RoundedCornerShape(6.dp)
     Column(
         Modifier.width(128.dp).height(72.dp)
-            .background(Color(0xFF121212), cardShape)
-            .then(if (showVideoCardBorders) Modifier.border(1.dp, Color(0xFF2C2C2C), cardShape) else Modifier)
-            .clip(cardShape)
+            .background(Color(0xFF121212), videoRowShape)
+            .then(if (showVideoCardBorders) Modifier.border(videoRowBorder, videoRowShape) else Modifier)
+            .clip(videoRowShape)
             .clickable { open(video) }
     ) {
         Thumbnail(video, useCases, Modifier.fillMaxWidth().height(48.dp), accent)
@@ -706,18 +723,24 @@ private fun VideoRow(
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val rowOnClick = remember(video.id) { { currentOnClick() } }
+    val rowOnLongClick = remember(video.id) { { currentOnLongClick() } }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(86.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(videoRowShape)
             .background(if (isSelected) accent.copy(alpha = 0.16f) else if (surface == Color.Black) Color(0xFF121212) else surface)
-            .border(
-                width = if (isSelected || showVideoCardBorders) 1.dp else 0.dp,
-                color = if (isSelected) accent else Color(0xFF2C2C2C),
-                shape = RoundedCornerShape(6.dp)
+            .then(
+                when {
+                    isSelected -> Modifier.border(1.dp, accent, videoRowShape)
+                    showVideoCardBorders -> Modifier.border(videoRowBorder, videoRowShape)
+                    else -> Modifier
+                }
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = rowOnClick, onLongClick = rowOnLongClick)
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -728,9 +751,8 @@ private fun VideoRow(
             }
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-            Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            val sizeText = String.format(Locale.US, "%.1f MB", video.size / (1024f * 1024f))
-            Text("${video.folder} • \u2066${sizeText}\u2069", color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+            Text(video.name, style = videoRowNameStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(video.folderMetadata, style = videoRowMetadataStyle, maxLines = 1)
         }
         Box {
             IconButton({ showMenu = true }, modifier = Modifier.size(32.dp)) {
@@ -767,7 +789,7 @@ private fun VideoRow(
 @Composable
 private fun FolderRow(folder: String, count: Int, accent: Color, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp),
+        modifier = Modifier.fillMaxWidth().height(56.dp).clip(folderRowShape).clickable(onClick = onClick).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(36.dp))
@@ -855,3 +877,10 @@ private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -
 }
 
 fun format(ms: Long): String = String.format(Locale.US, "%d:%02d", TimeUnit.MILLISECONDS.toMinutes(ms), TimeUnit.MILLISECONDS.toSeconds(ms) % 60)
+
+private fun formatVideoSize(bytes: Long): String =
+    if (bytes >= 1024L * 1024L * 1024L) {
+        String.format(Locale.US, "%.1f GB", bytes / (1024f * 1024f * 1024f))
+    } else {
+        String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+    }
