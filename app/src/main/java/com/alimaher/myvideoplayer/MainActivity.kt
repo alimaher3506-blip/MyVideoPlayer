@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(28, 15, 5)))
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -204,12 +204,6 @@ class MainActivity : ComponentActivity() {
         val settings by useCases.observeSettings().collectAsState(initial = PlayerSettings())
         val theme by useCases.observeTheme().collectAsState(initial = 4)
         val watchedUris by useCases.observeRecentlyWatched().collectAsState(initial = emptyList())
-        var splashVisible by rememberSaveable { mutableStateOf(true) }
-
-        LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(250)
-            splashVisible = false
-        }
         DisposableEffect(page, activity) {
             if (page != Page.PLAYER) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             onDispose { }
@@ -266,40 +260,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                    AnimatedVisibility(
-                        visible = splashVisible,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(tween(durationMillis = 100)),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        SplashScreen()
-                    }
                 }
         }
-    }
-}
-
-@Composable
-private fun SplashScreen() {
-    Column(
-        Modifier.fillMaxSize().background(Color(0xFF1C0F05)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-            Box(
-                    Modifier.size(76.dp)
-                        .shadow(12.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFFFF6D00), Color(0xFFFF8F00))))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center
-            ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("Nova Player", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
