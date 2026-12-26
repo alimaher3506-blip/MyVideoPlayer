@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContentValues
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -266,7 +267,13 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                 onDragStart = { offset ->
                                     verticalDelta = 0f
                                     isRightHalf = offset.x > size.width * 0.5f
-                                    initialValue = if (isRightHalf) current.volume else current.brightness
+                                    initialValue = if (isRightHalf) {
+                                        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                        if (max > 0) audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max else current.volume
+                                    } else {
+                                        activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: current.brightness
+                                    }
                                 },
                                 onVerticalDrag = { change, amount ->
                                     change.consume()
@@ -334,14 +341,14 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     VolumeBrightnessPill(
                         icon = Icons.Default.BrightnessHigh,
                         progress = current.brightness,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
                     VolumeBrightnessPill(
                         icon = Icons.Default.VolumeUp,
                         progress = current.volume,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                     )
                 }
 
@@ -349,10 +356,10 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     Text(
                         SimpleDateFormat("HH:mm", Locale.US).format(Date(clockTick)),
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 8.dp)
-                            .background(Color(0x66000000), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .background(Color(0x66000000), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                         color = Color.White,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && current.settings.showRemainingTime) {
@@ -368,15 +375,10 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     enter = fadeIn(tween(350)),
                     exit = fadeOut(tween(350)),
                     modifier = Modifier.align(if (seekDirection < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(horizontal = 24.dp)
+                        .fillMaxHeight().fillMaxWidth(0.35f)
                 ) {
                     Column(
-                        Modifier.width(76.dp).height(152.dp)
-                            .background(
-                                Color(0x33FFFFFF),
-                                if (seekDirection < 0) RoundedCornerShape(topEnd = 76.dp, bottomEnd = 76.dp)
-                                else RoundedCornerShape(topStart = 76.dp, bottomStart = 76.dp)
-                            ),
+                        Modifier.fillMaxSize().background(Color(0x591C1C1E)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -456,7 +458,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp).background(Color.Black.copy(0.75f), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 6.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp).height(26.dp).background(Color.Black.copy(0.75f), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp),
                     )
                 }
             }
@@ -468,21 +470,21 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
 @Composable
 private fun VolumeBrightnessPill(icon: ImageVector, progress: Float, modifier: Modifier = Modifier) {
     Row(
-        modifier = modifier.width(210.dp).height(38.dp).clip(CircleShape)
-            .background(Color(0xB31C1C1E)).padding(horizontal = 12.dp),
+        modifier = modifier.width(180.dp).height(26.dp).clip(CircleShape)
+            .background(Color(0xB31C1C1E)).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(15.dp))
         Box(
-            Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
+            Modifier.weight(1f).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
         ) {
             Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
         }
         Text(
             String.format(Locale.US, "%.0f%%", progress.coerceIn(0f, 1f) * 100f),
             color = Color.White,
-            fontSize = 13.sp
+            fontSize = 11.sp
         )
     }
 }
@@ -498,6 +500,10 @@ private fun XPlayerControls(
 ) {
     var toolsExpanded by remember { mutableStateOf(false) }
     var showSpeedDrawer by remember { mutableStateOf(false) }
+    var showSleepDrawer by remember { mutableStateOf(false) }
+    var sleepMinutes by remember(s.uri, s.sleepTimerRemainingMs) {
+        mutableFloatStateOf(((s.sleepTimerRemainingMs ?: 0L) / 60_000f).coerceIn(0f, 120f))
+    }
     var showPlaylist by remember { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
     var playlist by remember(queue) { mutableStateOf(queue) }
@@ -547,37 +553,32 @@ private fun XPlayerControls(
             ToolCircle(onClick = { toolsExpanded = !toolsExpanded }, size = 28) {
                 Icon(Icons.Default.ChevronLeft, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.weight(1f))
             AnimatedVisibility(visible = toolsExpanded) {
                 ToolCircle(onClick = onCleanScreenshot) {
                     Icon(Icons.Default.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(19.dp))
                 }
+            }
+            AnimatedVisibility(visible = toolsExpanded) {
+                SleepTimerPill(s, onClick = { showSleepDrawer = true })
             }
             ValuePill(
                 label = speedLabel(s.speed),
                 selected = s.speed != 1.0f,
                 onClick = { showSpeedDrawer = true }
             )
-            SleepTimerPill(s, vm)
-            AnimatedVisibility(visible = toolsExpanded) {
-                ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
-                    Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(19.dp))
-                }
+            ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
+                Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(19.dp))
             }
-            AnimatedVisibility(visible = toolsExpanded) {
-                ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
-                    Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
-                }
+            ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
+                Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
             }
-            AnimatedVisibility(visible = toolsExpanded) {
-                ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
-                    val orientationIcon = when (s.orientationMode) {
-                        1 -> Icons.Default.ScreenLockLandscape
-                        2 -> Icons.Default.ScreenLockPortrait
-                        else -> Icons.Default.ScreenRotation
-                    }
-                    Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+            ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
+                val orientationIcon = when (s.orientationMode) {
+                    1 -> Icons.Default.ScreenLockLandscape
+                    2 -> Icons.Default.ScreenLockPortrait
+                    else -> Icons.Default.ScreenRotation
                 }
+                Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
             }
         }
 
@@ -657,6 +658,63 @@ private fun XPlayerControls(
                         }
                     }
                     if (row.first() != 1.5f) Spacer(Modifier.height(10.dp))
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showSleepDrawer,
+            enter = slideInHorizontally { -it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally { -it } + fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
+            Column(
+                Modifier.fillMaxHeight().width(300.dp).background(Color(0xD9000000))
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth().clickable { showSleepDrawer = false }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("مؤقت النوم", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("${sleepMinutes.roundToInt()} دقيقة", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Slider(
+                    value = sleepMinutes,
+                    onValueChange = {
+                        sleepMinutes = it
+                        vm.dispatch(PlayerEvent.SetSleepTimer(it.roundToInt() * 60_000L))
+                    },
+                    valueRange = 0f..120f,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("0", color = Color.White, fontSize = 11.sp)
+                    Text("120", color = Color.White, fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(18.dp))
+                listOf(
+                    listOf(0L to "إيقاف", 10L to "10m", 15L to "15m", 30L to "30m"),
+                    listOf(45L to "45m", 60L to "60m", 90L to "90m", -1L to "نهاية الفيديو")
+                ).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { (minutes, label) ->
+                            Box(
+                                Modifier.weight(1f).size(54.dp).clip(CircleShape)
+                                    .background(if (minutes >= 0L && sleepMinutes.roundToInt() == minutes.toInt()) MaterialTheme.colorScheme.primary else Color(0x2EFFFFFF))
+                                    .clickable {
+                                        val value = if (minutes < 0L) (s.durationMs - s.positionMs).coerceAtLeast(0L) else minutes * 60_000L
+                                        sleepMinutes = (value / 60_000f).coerceIn(0f, 120f)
+                                        vm.dispatch(PlayerEvent.SetSleepTimer(value))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = Color.White, fontSize = if (minutes < 0L) 9.sp else 11.sp, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
@@ -788,7 +846,7 @@ private fun ValuePill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SleepTimerPill(s: PlayerUiState.Ready, vm: PlayerViewModel) {
+private fun SleepTimerPill(s: PlayerUiState.Ready, onClick: () -> Unit) {
     var secondsRemaining by remember(s.uri) { mutableLongStateOf(0L) }
     LaunchedEffect(s.sleepTimerRemainingMs) {
         val initial = s.sleepTimerRemainingMs
@@ -806,7 +864,7 @@ private fun SleepTimerPill(s: PlayerUiState.Ready, vm: PlayerViewModel) {
     ValuePill(
         label = if (s.sleepTimerRemainingMs == null) "مؤقت" else formatMinuteSecond(secondsRemaining * 1_000L),
         selected = s.sleepTimerRemainingMs != null,
-        onClick = { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SLEEP)) }
+        onClick = onClick
     )
 }
 
@@ -822,10 +880,10 @@ private fun RemainingTimeBadge(durationMs: Long, vm: PlayerViewModel, modifier: 
     val position by vm.playbackPosition.collectAsStateWithLifecycle()
     Text(
         "-${formatMinuteSecond((durationMs - position).coerceAtLeast(0L))}",
-        modifier = modifier.background(Color(0x66000000), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = modifier.background(Color(0x66000000), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
         color = Color.White,
-        fontSize = 11.sp
+        fontSize = 10.sp
     )
 }
 
@@ -918,14 +976,6 @@ private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerV
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
             when (sheet) {
-                PlayerSheet.SLEEP -> {
-                    Text("مؤقت النوم", color = Color.White, fontWeight = FontWeight.Bold)
-                    listOf(0L to "إيقاف", 15L to "15 دقيقة", 30L to "30 دقيقة", 45L to "45 دقيقة", 60L to "60 دقيقة").forEach { (minutes, label) ->
-                        TextButton({ vm.dispatch(PlayerEvent.SetSleepTimer(minutes * 60_000L)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
-                            Text(label, color = Color.White, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
                 PlayerSheet.QUEUE -> {
                     Text("قائمة التشغيل", color = Color.White, fontWeight = FontWeight.Bold)
                     queue.forEach { video ->
@@ -1052,7 +1102,7 @@ private fun LegacyXPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm
                 CircleTool("${s.speed}×", Icons.Default.Speed, false) { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SPEED)) }
                 CircleTool("خلفية", Icons.Default.Headphones, false) { vm.dispatch(PlayerEvent.ToggleBackground) }
                 CircleTool("كتم", if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, s.muted) { vm.dispatch(PlayerEvent.ToggleMute) }
-                CircleTool("مؤقت", Icons.Default.Timer, s.sleepTimerRemainingMs != null) { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SLEEP)) }
+                CircleTool("مؤقت", Icons.Default.Timer, s.sleepTimerRemainingMs != null) { vm.dispatch(PlayerEvent.SetSleepTimer(0L)) }
                 IconButton(
                     onClick = { toolsExpanded = !toolsExpanded },
                     modifier = Modifier.size(30.dp).background(Color.White.copy(0.15f), CircleShape)
@@ -1131,17 +1181,6 @@ private fun LegacyXPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm
                             TextButton({ vm.dispatch(PlayerEvent.SetSpeed(v)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
                                 Text("${v}×", color = if (s.speed == v) accent else Color.White, modifier = Modifier.fillMaxWidth())
                             }
-                        }
-                    }
-                    PlayerSheet.SLEEP -> item {
-                        Text("مؤقت النوم", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                        listOf(0L to "إيقاف", 15L to "15 دقيقة", 30L to "30 دقيقة", 45L to "45 دقيقة", 60L to "60 دقيقة").forEach { (minutes, label) ->
-                            TextButton({ vm.dispatch(PlayerEvent.SetSleepTimer(minutes * 60_000L)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
-                                Text(label, color = Color.White, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                        TextButton({ vm.dispatch(PlayerEvent.SetSleepTimer((s.durationMs - s.positionMs).coerceAtLeast(0L))); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
-                            Text("نهاية الفيديو الحالي", color = Color.White, modifier = Modifier.fillMaxWidth())
                         }
                     }
                     PlayerSheet.MENU -> item {
