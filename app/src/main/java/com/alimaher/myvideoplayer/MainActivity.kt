@@ -19,8 +19,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,8 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +64,6 @@ import androidx.media3.common.util.UnstableApi
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
-import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,16 +84,6 @@ data class Video(
     val durationText: String = format(duration)
     val sizeText: String = formatVideoSize(size)
     val folderMetadata: String = "$folder • \u2066$sizeText\u2069"
-}
-
-object NovaImageLoader {
-    @Volatile private var instance: coil3.ImageLoader? = null
-    fun get(context: android.content.Context): coil3.ImageLoader =
-        instance ?: synchronized(this) {
-            instance ?: coil3.ImageLoader.Builder(context.applicationContext)
-                .components { add(coil3.video.VideoFrameDecoder.Factory()) }
-                .build().also { instance = it }
-        }
 }
 
 enum class Page { HOME, SETTINGS, PLAYER }
@@ -165,9 +156,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(28, 15, 4)))
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(28, 15, 5)))
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val display = windowManager.defaultDisplay
             window.attributes = window.attributes.apply {
@@ -205,12 +200,12 @@ class MainActivity : ComponentActivity() {
         val useCases = remember(context) { PlayerUseCases(context) }
         val scope = rememberCoroutineScope()
         val settings by useCases.observeSettings().collectAsState(initial = PlayerSettings())
-        val theme by useCases.observeTheme().collectAsState(initial = 1)
+        val theme by useCases.observeTheme().collectAsState(initial = 4)
         val watchedUris by useCases.observeRecentlyWatched().collectAsState(initial = emptyList())
         var splashVisible by rememberSaveable { mutableStateOf(true) }
 
         LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(350)
+            kotlinx.coroutines.delay(250)
             splashVisible = false
         }
         DisposableEffect(page, activity) {
@@ -231,22 +226,17 @@ class MainActivity : ComponentActivity() {
         }
 
         val (bgColor, surfaceColor, accentColor) = when (theme) {
-            0 -> Triple(Color(0xFF000000), Color(0xFF000000), Color(0xFFFF6D00))
-            1 -> Triple(Color(0xFF1E1006), Color(0xFF2D180A), Color(0xFFFF7A1A))
-            2 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
-            3 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
-            4 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
-            else -> Triple(Color(0xFF1E1006), Color(0xFF2D180A), Color(0xFFFF7A1A))
+            0 -> Triple(Color(0xFF000000), Color(0xFF121212), Color(0xFFFF6D00))
+            1 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
+            2 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
+            3 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
+            4 -> Triple(Color(0xFF1C0F05), Color(0xFF2E1708), Color(0xFFFF7A00))
+            else -> Triple(Color(0xFF1C0F05), Color(0xFF2E1708), Color(0xFFFF7A00))
         }
 
-        MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White)) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White, outline = if (theme == 0) Color(0xFF2C2C2C) else accentColor.copy(alpha = 0.35f))) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        if (theme == 1) Brush.verticalGradient(listOf(Color(0xFF1E1006), Color(0xFF261408)))
-                        else Brush.verticalGradient(listOf(bgColor, bgColor))
-                    )
-                ) {
+                Box(Modifier.fillMaxSize().background(bgColor)) {
                 when (page) {
                     Page.HOME -> Home(
                         videos = videos,
@@ -262,10 +252,10 @@ class MainActivity : ComponentActivity() {
                         onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
                         settings = { page = Page.SETTINGS },
                         accent = accentColor,
-                        bg = if (theme == 1) Color.Transparent else bgColor,
+                        bg = bgColor,
                         surface = surfaceColor
                     )
-                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, if (theme == 1) Color.Transparent else bgColor, surfaceColor) { page = Page.HOME }
+                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, bgColor, surfaceColor) { page = Page.HOME }
                     Page.PLAYER -> {
                         val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
                         playerVideo?.let {
@@ -290,7 +280,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SplashScreen() {
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF1C0F04)),
+        Modifier.fillMaxSize().background(Color(0xFF1C0F05)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -390,7 +380,7 @@ private fun Home(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
                     title = {
                         Box(
-                            Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                            Modifier.size(28.dp).background(accent, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(selectedIds.size.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -511,8 +501,8 @@ private fun Home(
                                 onClick = { folderFilter = "كل المجلدات" },
                                 label = { Text("الكل", fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = Color(0xFF3E2973),
-                                    selectedContainerColor = Color(0xFF3E2973),
+                                    containerColor = surface,
+                                    selectedContainerColor = accent,
                                     labelColor = Color.White,
                                     selectedLabelColor = Color.White
                                 )
@@ -525,8 +515,8 @@ private fun Home(
                                     onClick = { folderFilter = folder },
                                     label = { Text(folder, fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = Color(0xFF3E2973),
-                                        selectedContainerColor = Color(0xFF3E2973),
+                                        containerColor = surface,
+                                        selectedContainerColor = accent,
                                         labelColor = Color.White,
                                         selectedLabelColor = Color.White
                                     )
@@ -670,34 +660,35 @@ private fun Home(
 @Composable
 private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifier, accent: Color) {
     val context = LocalContext.current
-    val imageLoader = remember { NovaImageLoader.get(context) }
+    val thumbnail by produceState<ImageBitmap?>(initialValue = VideoThumbnailCache.get(video.id), key1 = video.id) {
+        val loadJob = launch {
+            value = VideoThumbnailCache.load(context, video.id, video.uri)
+        }
+        awaitDispose { loadJob.cancel() }
+    }
 
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
-        coil3.compose.AsyncImage(
-            model = coil3.request.ImageRequest.Builder(context)
-                .data(video.uri)
-                .size(coil3.size.Size(320, 180))
-                .memoryCacheKey("thumb_${video.id}")
-                .crossfade(true)
-                .build(),
-            imageLoader = imageLoader,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+        thumbnail?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
         if (progress > 0.02f) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(0.25f))) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
             }
         }
         Row(
-            modifier = Modifier.align(Alignment.BottomEnd)
+            modifier = Modifier.align(Alignment.BottomStart)
                 .padding(4.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(3.dp))
+                .background(Color(0xCC000000), RoundedCornerShape(4.dp))
                 .padding(horizontal = 5.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(format(video.duration), color = Color.White, fontSize = 10.sp)
+            Text("${format(video.duration)} ▶", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -708,13 +699,13 @@ private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, a
         if (video.duration > 0) ((resumePositions[video.uri.toString()] ?: 0L).toFloat() / video.duration).coerceIn(0f, 1f) else 0f
     }
     Column(
-        Modifier.width(128.dp).height(72.dp)
+        Modifier.width(128.dp).height(94.dp)
             .background(Color(0xFF121212), videoRowShape)
             .then(if (showVideoCardBorders) Modifier.border(videoRowBorder, videoRowShape) else Modifier)
             .clip(videoRowShape)
             .clickable { open(video) }
     ) {
-        Thumbnail(video, progress, Modifier.fillMaxWidth().height(48.dp), accent)
+        Thumbnail(video, progress, Modifier.fillMaxWidth().height(72.dp), accent)
         Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
     }
 }
@@ -750,7 +741,7 @@ private fun VideoRow(
             .fillMaxWidth()
             .height(86.dp)
             .clip(videoRowShape)
-            .background(if (isSelected) accent.copy(alpha = 0.16f) else if (surface == Color.Black) Color(0xFF121212) else surface)
+            .background(if (isSelected) accent.copy(alpha = 0.16f) else if (showVideoCardBorders) surface else Color.Transparent)
             .then(
                 when {
                     isSelected -> Modifier.border(1.dp, accent, videoRowShape)
@@ -834,10 +825,10 @@ private fun Settings(
     BackHandler(enabled = true, onBack = back)
     val swatches = listOf(
         Triple("أسود OLED", Color(0xFF000000), Color(0xFFFF6D00)),
-        Triple("برتقالي متدرج", Color(0xFF1E1006), Color(0xFFFF7A1A)),
         Triple("بنفسجي", Color(0xFF241744), Color(0xFF8C61FF)),
-        Triple("داكن", Color(0xFF1A1C1E), Color(0xFF90CAF9)),
-        Triple("أزرق ليلي", Color(0xFF0A192F), Color(0xFF38BDF8))
+        Triple("داكن", Color(0xFF121316), Color(0xFF64B5F6)),
+        Triple("أزرق ليلي", Color(0xFF071324), Color(0xFF38BDF8)),
+        Triple("برتقالي زاهي", Color(0xFF2E1708), Color(0xFFFF7A00))
     )
     Scaffold(
         containerColor = bg,
