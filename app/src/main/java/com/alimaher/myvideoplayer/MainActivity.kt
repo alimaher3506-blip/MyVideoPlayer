@@ -27,10 +27,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -46,8 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -158,7 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(28, 15, 5)))
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -204,12 +198,6 @@ class MainActivity : ComponentActivity() {
         val settings by useCases.observeSettings().collectAsState(initial = PlayerSettings())
         val theme by useCases.observeTheme().collectAsState(initial = 4)
         val watchedUris by useCases.observeRecentlyWatched().collectAsState(initial = emptyList())
-        var splashVisible by rememberSaveable { mutableStateOf(true) }
-
-        LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(250)
-            splashVisible = false
-        }
         DisposableEffect(page, activity) {
             if (page != Page.PLAYER) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             onDispose { }
@@ -232,8 +220,8 @@ class MainActivity : ComponentActivity() {
             1 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
             2 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
             3 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
-            4 -> Triple(Color(0xFF1C0F05), Color(0xFF2E1708), Color(0xFFFF7A00))
-            else -> Triple(Color(0xFF1C0F05), Color(0xFF2E1708), Color(0xFFFF7A00))
+            4 -> Triple(Color(0xFF3A1600), Color(0xFF572200), Color(0xFFFF8F00))
+            else -> Triple(Color(0xFF3A1600), Color(0xFF572200), Color(0xFFFF8F00))
         }
 
         MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White, outline = if (theme == 0) Color(0xFF2C2C2C) else accentColor.copy(alpha = 0.35f))) {
@@ -266,40 +254,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                    AnimatedVisibility(
-                        visible = splashVisible,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(tween(durationMillis = 100)),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        SplashScreen()
-                    }
                 }
         }
-    }
-}
-
-@Composable
-private fun SplashScreen() {
-    Column(
-        Modifier.fillMaxSize().background(Color(0xFF1C0F05)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-            Box(
-                    Modifier.size(76.dp)
-                        .shadow(12.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFFFF6D00), Color(0xFFFF8F00))))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center
-            ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("Nova Player", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -483,10 +439,10 @@ private fun Home(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = surface, tonalElevation = 0.dp, modifier = Modifier.height(64.dp)) {
-                NavigationBarItem(tab == HomeTab.VIDEOS, { tab = HomeTab.VIDEOS; openedFolder = null }, icon = { Icon(Icons.Default.VideoLibrary, null, Modifier.size(21.dp)) }, label = { Text("الفيديوهات", fontSize = 11.sp) })
-                NavigationBarItem(tab == HomeTab.FOLDERS, { tab = HomeTab.FOLDERS; openedFolder = null }, icon = { Icon(Icons.Default.Folder, null, Modifier.size(21.dp)) }, label = { Text("المجلدات", fontSize = 11.sp) })
-                NavigationBarItem(tab == HomeTab.HISTORY, { tab = HomeTab.HISTORY; openedFolder = null }, icon = { Icon(Icons.Default.History, null, Modifier.size(21.dp)) }, label = { Text("السجل", fontSize = 11.sp) })
+            NavigationBar(containerColor = surface, contentColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.height(64.dp)) {
+                NavigationBarItem(tab == HomeTab.VIDEOS, { tab = HomeTab.VIDEOS; openedFolder = null }, icon = { Icon(Icons.Default.VideoLibrary, null, Modifier.size(21.dp)) }, label = { Text("الفيديوهات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = accent, unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
+                NavigationBarItem(tab == HomeTab.FOLDERS, { tab = HomeTab.FOLDERS; openedFolder = null }, icon = { Icon(Icons.Default.Folder, null, Modifier.size(21.dp)) }, label = { Text("المجلدات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = accent, unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
+                NavigationBarItem(tab == HomeTab.HISTORY, { tab = HomeTab.HISTORY; openedFolder = null }, icon = { Icon(Icons.Default.History, null, Modifier.size(21.dp)) }, label = { Text("السجل", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = accent, unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
             }
         }
     ) { pad ->
@@ -830,7 +786,7 @@ private fun Settings(
         Triple("بنفسجي", Color(0xFF241744), Color(0xFF8C61FF)),
         Triple("داكن", Color(0xFF121316), Color(0xFF64B5F6)),
         Triple("أزرق ليلي", Color(0xFF071324), Color(0xFF38BDF8)),
-        Triple("برتقالي زاهي", Color(0xFF2E1708), Color(0xFFFF7A00))
+        Triple("برتقالي زاهي", Color(0xFF572200), Color(0xFFFF8F00))
     )
     Scaffold(
         containerColor = bg,
