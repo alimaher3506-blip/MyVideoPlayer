@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
-import androidx.compose.foundation.Image
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
 import com.alimaher.myvideoplayer.player.PlayerUseCases
@@ -84,6 +83,17 @@ data class Video(
     val sizeText: String = formatVideoSize(size)
     val folderMetadata: String = "$folder • \u2066$sizeText\u2069"
 }
+
+object NovaImageLoader {
+    @Volatile private var instance: coil3.ImageLoader? = null
+    fun get(context: android.content.Context): coil3.ImageLoader =
+        instance ?: synchronized(this) {
+            instance ?: coil3.ImageLoader.Builder(context.applicationContext)
+                .components { add(coil3.video.VideoFrameDecoder.Factory()) }
+                .build().also { instance = it }
+        }
+}
+
 enum class Page { HOME, SETTINGS, PLAYER }
 enum class HomeTab { VIDEOS, FOLDERS, HISTORY }
 enum class SortOption(val label: String) { NEWEST("الأحدث"), OLDEST("الأقدم"), NAME("الاسم"), SIZE("الحجم"), DURATION("المدة") }
@@ -659,19 +669,21 @@ private fun Home(
 @Composable
 private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifier, accent: Color) {
     val context = LocalContext.current
-    val cachedThumbnail = VideoThumbnailCache.get(video.id)
-    val thumbnail by produceState(initialValue = cachedThumbnail, key1 = video.id) {
-        if (cachedThumbnail == null) {
-            value = withContext(Dispatchers.IO) {
-                VideoThumbnailCache.load(context.applicationContext, video.id, video.uri)
-            }
-        }
-    }
+    val imageLoader = remember { NovaImageLoader.get(context) }
 
-    Box(modifier.clip(videoRowShape).background(Color(0xFF1A1A1A))) {
-        thumbnail?.let {
-            Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
+    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
+        coil3.compose.AsyncImage(
+            model = coil3.request.ImageRequest.Builder(context)
+                .data(video.uri)
+                .size(coil3.size.Size(320, 180))
+                .memoryCacheKey("thumb_${video.id}")
+                .crossfade(true)
+                .build(),
+            imageLoader = imageLoader,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
         if (progress > 0.02f) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(0.25f))) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
@@ -680,11 +692,11 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
         Row(
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .background(Color(0xCC000000), videoDurationBadgeShape)
+                .background(Color(0xCC000000), RoundedCornerShape(3.dp))
                 .padding(horizontal = 5.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(video.durationText, style = videoDurationStyle)
+            Text(format(video.duration), color = Color.White, fontSize = 10.sp)
         }
     }
 }
