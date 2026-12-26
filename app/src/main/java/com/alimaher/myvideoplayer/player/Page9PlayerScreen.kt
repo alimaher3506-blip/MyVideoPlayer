@@ -19,10 +19,11 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,6 +107,10 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
         }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.stopForLifecycle()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                vm.resumeFromLifecycle()
+                playerView?.player = vm.mediaPlayer()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -824,44 +830,66 @@ private fun RemainingTimeBadge(durationMs: Long, vm: PlayerViewModel, modifier: 
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier: Modifier = Modifier) {
     val position by vm.playbackPosition.collectAsStateWithLifecycle()
     val progress = if (s.durationMs > 0L) (position.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
+    var dragging by remember(s.uri) { mutableStateOf(false) }
     var seekValue by remember(s.uri) { mutableFloatStateOf(progress) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val dragging by interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(progress, dragging) {
-        if (!dragging) seekValue = progress
-    }
+    val visibleProgress = if (dragging) seekValue else progress
+    val accent = MaterialTheme.colorScheme.primary
 
     Row(modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(formatTime(position), Modifier.width(46.dp), color = Color.White, fontSize = 12.sp, maxLines = 1)
-        BoxWithConstraints(Modifier.weight(1f).height(44.dp)) {
-            Slider(
-                value = seekValue,
-                onValueChange = { value ->
-                    seekValue = value
-                    if (s.durationMs > 0L) vm.dispatch(PlayerEvent.SeekTo((value * s.durationMs).toLong()))
-                },
-                interactionSource = interactionSource,
-                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = Color(0x80FFFFFF)
-                ),
-                thumb = { _ ->
-                    Box(Modifier.size(25.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), CircleShape), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(15.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+        Box(Modifier.weight(1f).height(44.dp)) {
+            Canvas(
+                Modifier.fillMaxWidth().height(32.dp).align(Alignment.Center)
+                    .pointerInput(s.durationMs) {
+                        detectTapGestures { offset ->
+                            if (s.durationMs > 0L && size.width > 0) {
+                                val value = (offset.x / size.width).coerceIn(0f, 1f)
+                                seekValue = value
+                                vm.dispatch(PlayerEvent.SeekTo((value * s.durationMs).toLong()))
+                            }
+                        }
                     }
-                }
-            )
+                    .pointerInput(s.durationMs) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                dragging = true
+                                seekValue = if (size.width > 0) (offset.x / size.width).coerceIn(0f, 1f) else progress
+                            },
+                            onHorizontalDrag = { change, amount ->
+                                change.consume()
+                                if (size.width > 0) {
+                                    seekValue = (seekValue + amount / size.width).coerceIn(0f, 1f)
+                                    if (s.durationMs > 0L) vm.dispatch(PlayerEvent.SeekTo((seekValue * s.durationMs).toLong()))
+                                }
+                            },
+                            onDragEnd = { dragging = false },
+                            onDragCancel = { dragging = false }
+                        )
+                    }
+            ) {
+                val centerY = size.height / 2f
+                val trackHeight = 3.dp.toPx()
+                drawRoundRect(
+                    color = Color(0x80FFFFFF),
+                    topLeft = Offset(0f, centerY - trackHeight / 2f),
+                    size = androidx.compose.ui.geometry.Size(size.width, trackHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackHeight / 2f)
+                )
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(0f, centerY - trackHeight / 2f),
+                    size = androidx.compose.ui.geometry.Size(size.width * visibleProgress, trackHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackHeight / 2f)
+                )
+                drawCircle(Color.White, radius = 6.5.dp.toPx(), center = Offset(size.width * visibleProgress, centerY))
+            }
             if (dragging) {
                 Text(
-                    formatTime((seekValue * s.durationMs).toLong()),
-                    Modifier.align(Alignment.TopStart)
-                        .offset(x = ((maxWidth - 42.dp) * seekValue).coerceAtLeast(0.dp))
+                    formatTime((visibleProgress * s.durationMs).toLong()),
+                    Modifier.align(Alignment.TopCenter)
                         .background(Color(0xCC000000), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     color = Color.White,
