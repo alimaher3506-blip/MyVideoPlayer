@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.media3.common.util.UnstableApi
 import androidx.compose.foundation.Image
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
@@ -332,6 +331,12 @@ private fun Home(
     val historyVideos = remember(videos, watchedUris) {
         watchedUris.mapNotNull { uriStr -> videos.firstOrNull { it.uri.toString() == uriStr } }
     }
+    val availableFolders = remember(videos) {
+        videos.map { it.folder }.distinct().take(6)
+    }
+    val folders = remember(videos) {
+        videos.groupBy { it.folder }.toList()
+    }
 
     Scaffold(
         containerColor = bg,
@@ -472,7 +477,7 @@ private fun Home(
                                 )
                             )
                         }
-                        videos.map { it.folder }.distinct().take(6).forEach { folder ->
+                        availableFolders.forEach { folder ->
                             item(key = "folder_$folder", contentType = "folder_filter") {
                                 FilterChip(
                                     selected = folderFilter == folder,
@@ -495,7 +500,7 @@ private fun Home(
                     }
                     item(key = "recently_watched_list", contentType = "recently_watched_list") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "video_item" }) { vid ->
+                            items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "compact_video_card" }) { vid ->
                                 CompactVideoCard(vid, useCases, accent, showVideoCardBorders, open)
                             }
                         }
@@ -515,7 +520,7 @@ private fun Home(
                 if (historyVideos.isEmpty()) {
                     item(key = "empty_history", contentType = "empty_state") { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
-                    items(historyVideos, key = { it.id }, contentType = { "video" }) { vid ->
+                    items(historyVideos, key = { it.id }, contentType = { "video_row" }) { vid ->
                         VideoRow(vid, useCases, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -540,11 +545,11 @@ private fun Home(
                     }
                 }
             } else if (tab == HomeTab.FOLDERS && openedFolder == null) {
-                items(videos.groupBy { it.folder }.toList(), key = { "folder_${it.first}" }, contentType = { "folder_row" }) { (folder, items) ->
+                items(folders, key = { "folder_${it.first}" }, contentType = { "folder_row" }) { (folder, items) ->
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
             } else {
-                items(visible, key = { it.id }, contentType = { "video" }) { vid ->
+                items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
                     VideoRow(vid, useCases, accent, surface, showVideoCardBorders, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -626,13 +631,14 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
     val context = LocalContext.current
     val saved by useCases.loadResume(video.uri.toString()).collectAsState(initial = null)
     val progress = if (saved != null && video.duration > 0) (saved!!.positionMs.toFloat() / video.duration).coerceIn(0f, 1f) else 0f
-    var thumbnail by remember(video.id) { mutableStateOf<ImageBitmap?>(VideoThumbnailCache.get(video.id)) }
+    var thumbnailRevision by remember(video.id) { mutableIntStateOf(0) }
+    val thumbnail = remember(video.id, thumbnailRevision) { VideoThumbnailCache.get(video.id) }
 
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
         DisposableEffect(context, video.id, video.uri) {
             val disposed = java.util.concurrent.atomic.AtomicBoolean(false)
-            val job = VideoThumbnailCache.load(context, video.id, video.uri) { bitmap ->
-                if (!disposed.get()) thumbnail = bitmap
+            val job = VideoThumbnailCache.load(context, video.id, video.uri) {
+                if (!disposed.get()) thumbnailRevision++
             }
             onDispose {
                 disposed.set(true)
@@ -753,12 +759,12 @@ private fun VideoRow(
 @Composable
 private fun FolderRow(folder: String, count: Int, accent: Color, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 6.dp),
+        modifier = Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(36.dp))
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(folder, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(folder, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$count فيديو", color = Color.Gray, fontSize = 11.sp)
         }
         Icon(Icons.Default.ChevronLeft, null, tint = Color.Gray)

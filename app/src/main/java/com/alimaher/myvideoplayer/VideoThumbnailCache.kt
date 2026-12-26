@@ -27,18 +27,18 @@ object VideoThumbnailCache {
 
     fun get(videoId: Long): ImageBitmap? = cache.get(videoId)
 
-    fun load(context: Context, videoId: Long, uri: android.net.Uri, onLoaded: (ImageBitmap?) -> Unit): Job {
+    fun load(context: Context, videoId: Long, uri: android.net.Uri, onLoaded: () -> Unit): Job {
         val appContext = context.applicationContext
         return ioScope.launch {
             try {
-                val image = cache.get(videoId) ?: loadBitmap(appContext, videoId, uri)?.asImageBitmap()?.also {
+                cache.get(videoId) ?: loadBitmap(appContext, videoId, uri)?.asImageBitmap()?.also {
                     cache.put(videoId, it)
                 }
-                if (!Thread.currentThread().isInterrupted) mainHandler.post { onLoaded(image) }
+                if (!Thread.currentThread().isInterrupted) mainHandler.post { onLoaded() }
             } catch (error: Exception) {
                 if (!Thread.currentThread().isInterrupted) {
                     Log.w(TAG, "Unable to load thumbnail for video $videoId", error)
-                    mainHandler.post { onLoaded(null) }
+                    mainHandler.post { onLoaded() }
                 }
             }
         }
