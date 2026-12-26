@@ -101,7 +101,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         }
     }
     suspend fun clearRecentlyWatched() { context.playerDataStore.edit { it.remove(recentlyWatchedKey) } }
-    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 3) } }
+    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 4) } }
 
     val settings: Flow<PlayerSettings> = safePreferences.map { p ->
         PlayerSettings(

@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,8 +130,11 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
 @UnstableApi
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen().setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(28, 15, 4)))
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val display = windowManager.defaultDisplay
             window.attributes = window.attributes.apply {
@@ -173,7 +177,7 @@ class MainActivity : ComponentActivity() {
         var splashVisible by rememberSaveable { mutableStateOf(true) }
 
         LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(600)
+            kotlinx.coroutines.delay(350)
             splashVisible = false
         }
         DisposableEffect(page, activity) {
@@ -195,15 +199,21 @@ class MainActivity : ComponentActivity() {
 
         val (bgColor, surfaceColor, accentColor) = when (theme) {
             0 -> Triple(Color(0xFF000000), Color(0xFF000000), Color(0xFFFF6D00))
-            1 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
-            2 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
-            3 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
-            else -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
+            1 -> Triple(Color(0xFF1E1006), Color(0xFF2D180A), Color(0xFFFF7A1A))
+            2 -> Triple(Color(0xFF241744), Color(0xFF311F5E), Color(0xFF8C61FF))
+            3 -> Triple(Color(0xFF121316), Color(0xFF1E2025), Color(0xFF64B5F6))
+            4 -> Triple(Color(0xFF071324), Color(0xFF0F2342), Color(0xFF38BDF8))
+            else -> Triple(Color(0xFF1E1006), Color(0xFF2D180A), Color(0xFFFF7A1A))
         }
 
         MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        if (theme == 1) Brush.verticalGradient(listOf(Color(0xFF1E1006), Color(0xFF261408)))
+                        else Brush.verticalGradient(listOf(bgColor, bgColor))
+                    )
+                ) {
                 when (page) {
                     Page.HOME -> Home(
                         videos = videos,
@@ -219,10 +229,10 @@ class MainActivity : ComponentActivity() {
                         onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
                         settings = { page = Page.SETTINGS },
                         accent = accentColor,
-                        bg = bgColor,
+                        bg = if (theme == 1) Color.Transparent else bgColor,
                         surface = surfaceColor
                     )
-                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, bgColor, surfaceColor) { page = Page.HOME }
+                    Page.SETTINGS -> Settings(settings, updateSetting, theme, setTheme, accentColor, if (theme == 1) Color.Transparent else bgColor, surfaceColor) { page = Page.HOME }
                     Page.PLAYER -> {
                         val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
                         playerVideo?.let {
@@ -234,7 +244,7 @@ class MainActivity : ComponentActivity() {
                     AnimatedVisibility(
                         visible = splashVisible,
                         enter = EnterTransition.None,
-                        exit = fadeOut(tween(durationMillis = 150)),
+                        exit = fadeOut(tween(durationMillis = 100)),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         SplashScreen()
@@ -345,14 +355,11 @@ private fun Home(
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
                     title = {
-                        BadgedBox(
-                            badge = {
-                                Badge {
-                                    Text(selectedIds.size.toString())
-                                }
-                            }
+                        Box(
+                            Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Text(selectedIds.size.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     },
                     navigationIcon = { IconButton({ selectedIds = emptySet() }) { Icon(Icons.Default.Close, "إلغاء", tint = Color.White) } },
@@ -669,13 +676,14 @@ private fun Thumbnail(video: Video, useCases: PlayerUseCases, modifier: Modifier
 private fun CompactVideoCard(video: Video, useCases: PlayerUseCases, accent: Color, showVideoCardBorders: Boolean, open: (Video) -> Unit) {
     val cardShape = RoundedCornerShape(6.dp)
     Column(
-        Modifier.width(144.dp).height(100.dp)
-            .then(if (showVideoCardBorders) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, cardShape) else Modifier)
+        Modifier.width(128.dp).height(72.dp)
+            .background(Color(0xFF121212), cardShape)
+            .then(if (showVideoCardBorders) Modifier.border(1.dp, Color(0xFF2C2C2C), cardShape) else Modifier)
             .clip(cardShape)
             .clickable { open(video) }
     ) {
-        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(80.dp), accent)
-        Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+        Thumbnail(video, useCases, Modifier.fillMaxWidth().height(48.dp), accent)
+        Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
     }
 }
 
@@ -703,10 +711,10 @@ private fun VideoRow(
             .fillMaxWidth()
             .height(86.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) accent.copy(alpha = 0.16f) else surface)
+            .background(if (isSelected) accent.copy(alpha = 0.16f) else if (surface == Color.Black) Color(0xFF121212) else surface)
             .border(
                 width = if (isSelected || showVideoCardBorders) 1.dp else 0.dp,
-                color = if (isSelected) accent else MaterialTheme.colorScheme.outline,
+                color = if (isSelected) accent else Color(0xFF2C2C2C),
                 shape = RoundedCornerShape(6.dp)
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -786,6 +794,7 @@ private fun Settings(
     BackHandler(enabled = true, onBack = back)
     val swatches = listOf(
         Triple("أسود OLED", Color(0xFF000000), Color(0xFFFF6D00)),
+        Triple("برتقالي متدرج", Color(0xFF1E1006), Color(0xFFFF7A1A)),
         Triple("بنفسجي", Color(0xFF241744), Color(0xFF8C61FF)),
         Triple("داكن", Color(0xFF1A1C1E), Color(0xFF90CAF9)),
         Triple("أزرق ليلي", Color(0xFF0A192F), Color(0xFF38BDF8))
