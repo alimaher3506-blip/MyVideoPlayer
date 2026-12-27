@@ -62,10 +62,11 @@ class PlayerPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        equalizer?.release(); equalizer = null
-        mediaSession?.release()
+        runCatching { equalizer?.release() }
+        equalizer = null
+        runCatching { mediaSession?.release() }
         mediaSession = null
-        exoPlayer?.release()
+        runCatching { exoPlayer?.release() }
         exoPlayer = null
         if (instance === this) instance = null
         super.onDestroy()

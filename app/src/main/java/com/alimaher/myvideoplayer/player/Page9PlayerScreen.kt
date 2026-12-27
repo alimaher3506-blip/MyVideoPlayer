@@ -1,6 +1,7 @@
 package com.alimaher.myvideoplayer.player
 
 import android.content.Context
+import android.content.Intent
 import android.content.ContentValues
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -252,6 +253,9 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
         vm.effects.collect { effect ->
             when (effect) {
                 is PlayerEffect.Toast -> android.widget.Toast.makeText(context, effect.text, android.widget.Toast.LENGTH_SHORT).show()
+                PlayerEffect.RequestPip -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    activity?.enterPictureInPictureMode()
+                }
                 PlayerEffect.MoveToBackground -> activity?.moveTaskToBack(true)
                 is PlayerEffect.SetOrientation -> activity?.requestedOrientation = when (effect.mode) {
                     1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -960,7 +964,7 @@ private fun XPlayerControls(
         )
     }
 
-    PlayerSheets(s, queue, vm)
+    PlayerSheets(s, queue, vm, onBack)
 }
 
 @Composable
@@ -985,7 +989,7 @@ private fun PlaylistDrawer(
                 Modifier.width(310.dp).fillMaxHeight()
                     .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
                     .background(Color(0xCC121214))
-                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = { Unit })
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1183,14 +1187,19 @@ private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel) {
-    val sheet = s.sheet ?: return
-    ModalBottomSheet(
-        onDismissRequest = { vm.dispatch(PlayerEvent.SetSheet(null)) },
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
-            when (sheet) {
+private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var renameDialogVisible by remember(s.uri) { mutableStateOf(false) }
+    var deleteDialogVisible by remember(s.uri) { mutableStateOf(false) }
+    var renameText by remember(s.uri, s.title) { mutableStateOf(s.title) }
+    val sheet = s.sheet
+    if (sheet != null) {
+        ModalBottomSheet(
+            onDismissRequest = { vm.dispatch(PlayerEvent.SetSheet(null)) },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
+                when (sheet) {
                 PlayerSheet.QUEUE -> {
                     Text("قائمة التشغيل", color = Color.White, fontWeight = FontWeight.Bold)
                     queue.forEach { video ->
@@ -1203,7 +1212,21 @@ private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerV
                     Text("إجراءات الفيديو", color = Color.White, fontWeight = FontWeight.Bold)
                     listOf("مشاركة", "إعادة التسمية", "حذف", "الخصائص").forEach { action ->
                         TextButton({
-                            vm.dispatch(PlayerEvent.Notify(action))
+                            when (action) {
+                                "مشاركة" -> runCatching {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "video/*"
+                                        putExtra(Intent.EXTRA_STREAM, s.uri)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "مشاركة"))
+                                }.onFailure { vm.feedbackForUi("تعذر فتح المشاركة") }
+                                "إعادة التسمية" -> {
+                                    renameText = s.title
+                                    renameDialogVisible = true
+                                }
+                                "حذف" -> deleteDialogVisible = true
+                                "الخصائص" -> vm.feedbackForUi("${s.title} • ${formatTime(s.durationMs)}")
+                            }
                             vm.dispatch(PlayerEvent.SetSheet(null))
                         }, Modifier.fillMaxWidth()) { Text(action, color = Color.White, modifier = Modifier.fillMaxWidth()) }
                     }
@@ -1211,7 +1234,46 @@ private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerV
                 else -> Unit
             }
             Spacer(Modifier.height(16.dp))
+            }
         }
+    }
+
+    if (renameDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { renameDialogVisible = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("إعادة تسمية الملف", color = Color.White) },
+            text = { OutlinedTextField(renameText, { renameText = it }, singleLine = true, label = { Text("الاسم") }) },
+            confirmButton = {
+                TextButton({
+                    val name = renameText.trim()
+                    if (name.isNotEmpty()) {
+                        val updated = runCatching {
+                            context.contentResolver.update(s.uri, ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name) }, null, null)
+                        }.getOrDefault(0)
+                        vm.feedbackForUi(if (updated > 0) "تمت إعادة التسمية" else "تعذر إعادة التسمية")
+                    }
+                    renameDialogVisible = false
+                }) { Text("حفظ", color = MaterialTheme.colorScheme.primary) }
+            },
+            dismissButton = { TextButton({ renameDialogVisible = false }) { Text("إلغاء", color = MaterialTheme.colorScheme.primary) } }
+        )
+    }
+    if (deleteDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { deleteDialogVisible = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("حذف الفيديو؟", color = Color.White) },
+            text = { Text(s.title, color = Color.White) },
+            confirmButton = {
+                TextButton({
+                    val deleted = runCatching { context.contentResolver.delete(s.uri, null, null) }.getOrDefault(0)
+                    deleteDialogVisible = false
+                    if (deleted > 0) onBack() else vm.feedbackForUi("تعذر حذف الفيديو")
+                }) { Text("حذف", color = Color.Red) }
+            },
+            dismissButton = { TextButton({ deleteDialogVisible = false }) { Text("إلغاء", color = MaterialTheme.colorScheme.primary) } }
+        )
     }
 }
 
@@ -1263,188 +1325,6 @@ private fun captureCleanScreenshot(context: Context, textureView: TextureView?):
         throw error
     } finally {
         bitmap.recycle()
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@UnstableApi
-@Composable
-private fun LegacyXPlayerControls(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, onBack: () -> Unit) {
-    var toolsExpanded by remember { mutableStateOf(false) }
-    var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val accent = MaterialTheme.colorScheme.primary
-    val context = LocalContext.current
-    val actionScope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(15_000)
-            clockTick = System.currentTimeMillis()
-        }
-    }
-
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(0.85f), Color.Transparent)))
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ vm.dispatch(PlayerEvent.Back); onBack() }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Text(s.title, Modifier.weight(1f).padding(horizontal = 6.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (s.settings.showRemainingTime) {
-                    Text("-${formatTime((s.durationMs - s.positionMs).coerceAtLeast(0L))}", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                }
-                if (s.settings.showLiveClock) {
-                    Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(clockTick)), color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                }
-                IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.QUEUE)) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.PlaylistPlay, "قائمة التشغيل", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                IconButton({ vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircleTool("${s.speed}×", Icons.Default.Speed, false) { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.SPEED)) }
-                CircleTool("خلفية", Icons.Default.Headphones, false) { vm.dispatch(PlayerEvent.ToggleBackground) }
-                CircleTool("كتم", if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, s.muted) { vm.dispatch(PlayerEvent.ToggleMute) }
-                CircleTool("مؤقت", Icons.Default.Timer, s.sleepTimerRemainingMs != null) { vm.dispatch(PlayerEvent.SetSleepTimer(0L)) }
-                IconButton(
-                    onClick = { toolsExpanded = !toolsExpanded },
-                    modifier = Modifier.size(30.dp).background(Color.White.copy(0.15f), CircleShape)
-                ) {
-                    Icon(if (toolsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-            }
-
-            if (toolsExpanded) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircleTool("تدوير", Icons.Default.ScreenRotation, s.orientationLocked) { vm.dispatch(PlayerEvent.ToggleOrientation) }
-                    CircleTool("ليلي", Icons.Default.DarkMode, s.nightDim > 0f) { vm.dispatch(PlayerEvent.SetNight(if (s.nightDim > 0f) 0f else s.settings.nightDimAmount)) }
-                    CircleTool("نافذة", Icons.Default.PictureInPictureAlt, false) { vm.dispatch(PlayerEvent.TogglePip) }
-                    CircleTool("تكرار", Icons.Default.Repeat, s.settings.repeatEnabled) { vm.dispatch(PlayerEvent.ToggleRepeat) }
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.88f))))
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatTime(s.positionMs), color = Color.White, fontSize = 11.sp)
-                    Slider(
-                        value = if (s.durationMs > 0) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
-                        onValueChange = { if (s.durationMs > 0) vm.dispatch(PlayerEvent.SeekTo((it * s.durationMs).toLong())) },
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).height(24.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = accent,
-                            activeTrackColor = accent,
-                            inactiveTrackColor = Color.White.copy(0.3f)
-                        )
-                    )
-                    Text(formatTime(s.durationMs), color = Color.White, fontSize = 11.sp)
-                }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton({
-                    val next = when (s.aspectMode) { "fit" -> "fill"; "fill" -> "zoom"; else -> "fit" }
-                    vm.dispatch(PlayerEvent.SetAspect(next))
-                }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.AspectRatio, "نسبة العرض", tint = Color.White, modifier = Modifier.size(22.dp))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ vm.dispatch(PlayerEvent.Previous) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                    IconButton({ vm.dispatch(PlayerEvent.SeekBy(-s.settings.seekStepMs.toLong())) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Replay10, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                    IconButton({ vm.dispatch(PlayerEvent.TogglePlay) }, modifier = Modifier.size(56.dp).border(2.dp, Color.White, CircleShape)) {
-                        Icon(if (s.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "تشغيل أو إيقاف", tint = Color.White, modifier = Modifier.size(30.dp))
-                    }
-                    IconButton({ vm.dispatch(PlayerEvent.SeekBy(s.settings.seekStepMs.toLong())) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Forward10, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                    IconButton({ vm.dispatch(PlayerEvent.Next) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                }
-                IconButton({ vm.dispatch(PlayerEvent.Lock) }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Lock, "قفل", tint = Color.White, modifier = Modifier.size(21.dp))
-                }
-            }
-        }
-    }
-
-    if (s.sheet != null) {
-        ModalBottomSheet(onDismissRequest = { vm.dispatch(PlayerEvent.SetSheet(null)) }, containerColor = MaterialTheme.colorScheme.surface) {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
-                when (s.sheet) {
-                    PlayerSheet.SPEED -> item {
-                        Text("سرعة التشغيل", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f).forEach { v ->
-                            TextButton({ vm.dispatch(PlayerEvent.SetSpeed(v)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
-                                Text("${v}×", color = if (s.speed == v) accent else Color.White, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                    PlayerSheet.MENU -> item {
-                        Text("إجراءات الفيديو", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                        listOf("تحويل إلى MP3 / استخراج الصوت", "إضافة إلى قائمة التشغيل", "مشاركة", "إعادة التسمية", "حذف", "الخصائص").forEach { action ->
-                            TextButton({
-                                if (action == "مشاركة") {
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "video/*"; putExtra(android.content.Intent.EXTRA_STREAM, s.uri) }
-                                    context.startActivity(android.content.Intent.createChooser(intent, "مشاركة"))
-                                } else if (action.startsWith("تحويل")) {
-                                    actionScope.launch {
-                                        com.alimaher.myvideoplayer.extractAudioToNovaMusic(context, s.uri, s.title)
-                                            .onSuccess { android.widget.Toast.makeText(context, "تم حفظ الصوت في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
-                                            .onFailure { android.widget.Toast.makeText(context, "تعذر استخراج الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-                                    }
-                                } else if (action == "حذف") {
-                                    context.contentResolver.delete(s.uri, null, null)
-                                } else {
-                                    android.widget.Toast.makeText(context, action, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                                vm.dispatch(PlayerEvent.SetSheet(null))
-                            }, Modifier.fillMaxWidth()) { Text(action, color = Color.White, modifier = Modifier.fillMaxWidth()) }
-                        }
-                    }
-                    PlayerSheet.QUEUE -> item {
-                        Text("قائمة التشغيل", color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                        queue.forEach { vid ->
-                            TextButton({ vm.dispatch(PlayerEvent.Open(vid.uri, vid.name)); vm.dispatch(PlayerEvent.SetSheet(null)) }, Modifier.fillMaxWidth()) {
-                                Text(vid.name, color = if (vid.uri == s.uri) accent else Color.White, maxLines = 1, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                    else -> item { Text("لا توجد خيارات إضافية", color = Color.White) }
-                }
-                item { Spacer(Modifier.height(16.dp)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CircleTool(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else Color.White
-    Box(
-        modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick)
-            .background(Color.White.copy(0.14f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(19.dp))
     }
 }
 

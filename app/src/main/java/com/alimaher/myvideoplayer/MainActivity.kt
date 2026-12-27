@@ -77,6 +77,7 @@ import com.alimaher.myvideoplayer.player.PlayerUseCases
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import android.media.MediaCodec
@@ -125,15 +126,13 @@ private val appThemeSpecs = listOf(
 )
 
 private val videoRowShape = RoundedCornerShape(6.dp)
-private val videoDurationBadgeShape = RoundedCornerShape(3.dp)
 private val folderRowShape = RoundedCornerShape(10.dp)
 private val videoRowBorder = BorderStroke(1.dp, Color(0xFF2C2C2C))
 private val videoRowNameStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 private val videoRowMetadataStyle = TextStyle(color = Color.Gray, fontSize = 11.sp)
-private val videoDurationStyle = TextStyle(color = Color.White, fontSize = 10.sp)
 
 suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Uri, sourceName: String): Result<Uri> = withContext(Dispatchers.IO) {
-    runCatching {
+    try {
         val resolver = context.contentResolver
         val displayName = sourceName.substringBeforeLast('.', sourceName) + ".mp3"
         val values = ContentValues().apply {
@@ -164,11 +163,15 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
             if (Build.VERSION.SDK_INT >= 29) {
                 resolver.update(outputUri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
             }
-            outputUri
+            Result.success(outputUri)
         } catch (error: Throwable) {
             resolver.delete(outputUri, null, null)
             throw error
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
     }
 }
 
@@ -177,6 +180,8 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
     val sourceMime = sourceFormat.getString(android.media.MediaFormat.KEY_MIME) ?: error("Unknown audio format")
     val sampleRate = sourceFormat.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
     val channelCount = sourceFormat.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+    require(sampleRate > 0) { "Invalid audio sample rate" }
+    require(channelCount > 0) { "Invalid audio channel count" }
     val encoderFormat = android.media.MediaFormat.createAudioFormat("audio/mpeg", sampleRate, channelCount).apply {
         setInteger(android.media.MediaFormat.KEY_BIT_RATE, 192_000)
     }
@@ -365,9 +370,8 @@ class MainActivity : ComponentActivity() {
             delay(1350)
             splashVisible = false
         }
-        DisposableEffect(page, activity) {
+        LaunchedEffect(page, activity) {
             if (page != Page.PLAYER) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            onDispose { }
         }
 
         val updateSetting: ((PlayerSettings) -> PlayerSettings) -> Unit = { transform ->
@@ -440,11 +444,15 @@ class MainActivity : ComponentActivity() {
                                     useCases = useCases,
                                     showVideoCardBorders = settings.showVideoCardBorders,
                                     smartGroupingEnabled = settings.smartGroupingEnabled,
-                                    toggleSmartGrouping = {},
-                                    refresh = {},
-                                    open = {},
-                                    onClearHistory = {},
-                                    settings = {},
+                                    toggleSmartGrouping = { updateSetting { it.copy(smartGroupingEnabled = !settings.smartGroupingEnabled) } },
+                                    refresh = { videos = queryVideos() },
+                                    open = { v ->
+                                        selectedUri = v.uri.toString()
+                                        scope.launch { useCases.recordRecentlyWatched(v.uri.toString()) }
+                                        page = Page.PLAYER
+                                    },
+                                    onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
+                                    settings = { page = Page.SETTINGS },
                                     accent = previewSpec.accent,
                                     surface = previewSpec.surface,
                                     gradient = previewSpec.gradient
