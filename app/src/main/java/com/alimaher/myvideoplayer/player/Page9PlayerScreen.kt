@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,6 +88,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
     var lockedUnlockVisible by remember { mutableStateOf(false) }
     var cleanCaptureInProgress by remember { mutableStateOf(false) }
     var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastPinchScreenshotMs by remember { mutableLongStateOf(0L) }
     val captureScope = rememberCoroutineScope()
 
     DisposableEffect(activity, lifecycleOwner, video.uri) {
@@ -154,6 +156,32 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
         } else {
             cleanCaptureInProgress = false
             android.widget.Toast.makeText(context, "يلزم إذن التخزين لحفظ لقطة الشاشة", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val onCleanScreenshot: () -> Unit = {
+        cleanCaptureInProgress = true
+        vm.dispatch(PlayerEvent.HideControls)
+        activeSideOsd = null
+        rewindVisible = false
+        forwardVisible = false
+        showPlayPulse = false
+        gestureSpeed = false
+        captureScope.launch {
+            delay(120)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                screenshotPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            } else {
+                try {
+                    captureCleanScreenshot(context, playerView?.videoSurfaceView as? TextureView)
+                    android.widget.Toast.makeText(context, "تم حفظ لقطة الشاشة في Pictures/NovaPlayer", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (error: Exception) {
+                    android.widget.Toast.makeText(context, "تعذر حفظ لقطة الشاشة: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
+                } finally {
+                    cleanCaptureInProgress = false
+                }
+            }
         }
     }
 
@@ -314,6 +342,25 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                 }
                             )
                         }
+                        .pointerInput(current.settings.pinchScreenshotGesture, current.locked) {
+                            if (!current.locked && current.settings.pinchScreenshotGesture) {
+                                var pinchZoom = 1f
+                                detectTransformGestures { centroid, _, zoom, _ ->
+                                    if (zoom < 1f) pinchZoom *= zoom else if (zoom > 1f) pinchZoom = 1f
+                                    val inSafeZone =
+                                        centroid.x > size.width * 0.12f &&
+                                            centroid.x < size.width * 0.88f &&
+                                            centroid.y > size.height * 0.14f &&
+                                            centroid.y < size.height * 0.86f
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (pinchZoom < 0.82f && inSafeZone && now - lastPinchScreenshotMs >= 1_200L) {
+                                        lastPinchScreenshotMs = now
+                                        pinchZoom = 1f
+                                        onCleanScreenshot()
+                                    }
+                                }
+                            }
+                        }
                         .pointerInput(current.settings, current.locked) {
                             detectTapGestures(
                                 onDoubleTap = { point ->
@@ -362,14 +409,14 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     VolumeBrightnessPill(
                         icon = Icons.Default.BrightnessHigh,
                         progress = current.brightness,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
                     VolumeBrightnessPill(
                         icon = Icons.Default.VolumeUp,
                         progress = current.volume,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp)
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
                     )
                 }
 
@@ -398,8 +445,9 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     modifier = Modifier.align(Alignment.CenterStart)
                 ) {
                     Box(
-                        Modifier.fillMaxHeight().fillMaxWidth(0.32f)
-                            .background(Color(0x38FFFFFF), RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)),
+                        Modifier.size(width = 72.dp, height = 144.dp).clip(RoundedCornerShape(topEnd = 72.dp, bottomEnd = 72.dp))
+                            .background(Color(0xCC2C2C2E))
+                            .border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(topEnd = 72.dp, bottomEnd = 72.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -416,8 +464,9 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
                     Box(
-                        Modifier.fillMaxHeight().fillMaxWidth(0.32f)
-                            .background(Color(0x38FFFFFF), RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)),
+                        Modifier.size(width = 72.dp, height = 144.dp).clip(RoundedCornerShape(topStart = 72.dp, bottomStart = 72.dp))
+                            .background(Color(0xCC2C2C2E))
+                            .border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(topStart = 72.dp, bottomStart = 72.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -447,32 +496,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
-                        XPlayerControls(current, queue, vm, onBack) {
-                            cleanCaptureInProgress = true
-                            vm.dispatch(PlayerEvent.HideControls)
-                            activeSideOsd = null
-                            rewindVisible = false
-                            forwardVisible = false
-                            showPlayPulse = false
-                            gestureSpeed = false
-                            captureScope.launch {
-                                delay(120)
-                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                                    ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    screenshotPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                                } else {
-                                    try {
-                                        captureCleanScreenshot(context, playerView?.videoSurfaceView as? TextureView)
-                                        android.widget.Toast.makeText(context, "تم حفظ لقطة الشاشة في Pictures/NovaPlayer", android.widget.Toast.LENGTH_SHORT).show()
-                                    } catch (error: Exception) {
-                                        android.widget.Toast.makeText(context, "تعذر حفظ لقطة الشاشة: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
-                                    } finally {
-                                        cleanCaptureInProgress = false
-                                    }
-                                }
-                            }
-                        }
+                        XPlayerControls(current, queue, vm, onBack, onCleanScreenshot)
                     }
                 }
 
@@ -504,22 +528,28 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
 
 @Composable
 private fun VolumeBrightnessPill(icon: ImageVector, progress: Float, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.width(180.dp).height(26.dp).clip(CircleShape)
-            .background(Color(0xB31C1C1E)).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    Column(
+        modifier = modifier.width(46.dp).height(168.dp).clip(CircleShape)
+            .background(Color(0xCC1C1C1E))
+            .border(BorderStroke(1.dp, Color(0x44FFFFFF)), CircleShape)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(15.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Box(
-            Modifier.weight(1f).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
+            Modifier.width(5.dp).height(96.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
         ) {
-            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            Box(
+                Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f))
+                    .align(Alignment.BottomCenter).background(MaterialTheme.colorScheme.primary)
+            )
         }
         Text(
             String.format(Locale.US, "%.0f%%", progress.coerceIn(0f, 1f) * 100f),
             color = Color.White,
-            fontSize = 11.sp
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -587,61 +617,59 @@ private fun XPlayerControls(
 
         Row(
             Modifier.align(if (s.settings.toolbarAlignRight) Alignment.TopEnd else Alignment.TopStart)
-                .padding(top = 80.dp, start = 14.dp, end = 14.dp).height(38.dp),
+                .padding(top = 80.dp, start = 14.dp, end = 14.dp).height(42.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             toolbarOrder.forEach { tool ->
                 when (tool) {
-                    "speed" -> ValuePill(
-                        label = speedLabel(s.speed),
-                        selected = s.speed != 1.0f,
-                        onClick = { showSpeedDrawer = true }
-                    )
-                    "sleep" -> SleepTimerPill(s, vm, onClick = { showSleepDrawer = true })
-                    "background" -> ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }) {
-                        Icon(Icons.Default.Headphones, null, tint = if (backgroundActive) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(19.dp))
+                    "speed" -> ToolCircle(onClick = { showSpeedDrawer = true }, active = s.speed != 1.0f) {
+                        Icon(Icons.Default.Speed, "السرعة", tint = Color.White, modifier = Modifier.size(21.dp))
                     }
-                    "mute" -> ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }) {
-                        Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    "sleep" -> SleepTimerButton(s, vm, onClick = { showSleepDrawer = true })
+                    "background" -> ToolCircle(onClick = { backgroundActive = true; vm.dispatch(PlayerEvent.ToggleBackground) }, active = backgroundActive) {
+                        Icon(Icons.Default.Headphones, null, tint = Color.White, modifier = Modifier.size(21.dp))
                     }
-                    "orientation" -> ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }) {
+                    "mute" -> ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleMute) }, active = s.muted) {
+                        Icon(if (s.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                    }
+                    "orientation" -> ToolCircle(onClick = { vm.dispatch(PlayerEvent.ToggleOrientation) }, active = s.orientationMode != 0) {
                         val orientationIcon = when (s.orientationMode) {
                             1 -> Icons.Default.ScreenLockLandscape
                             2 -> Icons.Default.ScreenLockPortrait
                             else -> Icons.Default.ScreenRotation
                         }
-                        Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                        Icon(orientationIcon, null, tint = Color.White, modifier = Modifier.size(21.dp))
                     }
                     "screenshot" -> ToolCircle(onClick = onCleanScreenshot) {
-                        Icon(Icons.Default.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Default.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(21.dp))
                     }
                     else -> Unit
                 }
             }
         }
 
-        BottomSeekbar(s, vm, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 84.dp))
+        BottomSeekbar(s, vm, Modifier.align(Alignment.BottomCenter).fillMaxWidth().displayCutoutPadding().padding(horizontal = 20.dp).padding(bottom = 84.dp))
 
         BoxWithConstraints(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(54.dp).padding(bottom = 24.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(62.dp).padding(bottom = 24.dp)
         ) {
             PlayerIcon(Icons.Default.AspectRatio, 22, "نسبة العرض", Modifier.align(Alignment.CenterStart).padding(start = 14.dp).noRippleClickable {
                     val next = when (s.aspectMode) { "fit" -> "fill"; "fill" -> "zoom"; else -> "fit" }
                     vm.dispatch(PlayerEvent.SetAspect(next))
                 })
-            PlayerIcon(Icons.Default.Replay10, 26, "رجوع 10 ثوانٍ", Modifier.align(Alignment.CenterStart).offset(x = maxWidth * 0.25f - 13.dp).noRippleClickable { vm.dispatch(PlayerEvent.SeekBy(-10_000L)) })
-            PlayerIcon(Icons.Default.Forward10, 26, "تقديم 10 ثوانٍ", Modifier.align(Alignment.CenterStart).offset(x = maxWidth * 0.75f - 13.dp).noRippleClickable { vm.dispatch(PlayerEvent.SeekBy(10_000L)) })
-            PlayerIcon(Icons.Default.SkipPrevious, 28, "السابق", Modifier.align(Alignment.Center).offset(x = (-59).dp).noRippleClickable { vm.dispatch(PlayerEvent.Previous) })
+            PlayerIcon(Icons.Default.Replay10, 31, "رجوع 10 ثوانٍ", Modifier.align(Alignment.CenterStart).offset(x = maxWidth * 0.25f - 15.5.dp).noRippleClickable { vm.dispatch(PlayerEvent.SeekBy(-10_000L)) })
+            PlayerIcon(Icons.Default.Forward10, 31, "تقديم 10 ثوانٍ", Modifier.align(Alignment.CenterStart).offset(x = maxWidth * 0.75f - 15.5.dp).noRippleClickable { vm.dispatch(PlayerEvent.SeekBy(10_000L)) })
+            PlayerIcon(Icons.Default.SkipPrevious, 31, "السابق", Modifier.align(Alignment.Center).offset(x = (-68).dp).noRippleClickable { vm.dispatch(PlayerEvent.Previous) })
             Box(
-                Modifier.align(Alignment.Center).size(50.dp).border(BorderStroke(1.5.dp, Color.White), CircleShape)
+                Modifier.align(Alignment.Center).size(62.dp).border(BorderStroke(1.5.dp, Color.White), CircleShape)
                     .background(Color.Transparent, CircleShape)
                     .noRippleClickable { vm.dispatch(PlayerEvent.TogglePlay) },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(if (s.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "تشغيل أو إيقاف", tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(if (s.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "تشغيل أو إيقاف", tint = Color.White, modifier = Modifier.size(36.dp))
             }
-            PlayerIcon(Icons.Default.SkipNext, 28, "التالي", Modifier.align(Alignment.Center).offset(x = 59.dp).noRippleClickable { vm.dispatch(PlayerEvent.Next) })
+            PlayerIcon(Icons.Default.SkipNext, 31, "التالي", Modifier.align(Alignment.Center).offset(x = 68.dp).noRippleClickable { vm.dispatch(PlayerEvent.Next) })
         }
 
         Box(
@@ -860,11 +888,12 @@ private fun PlaylistDrawer(
 }
 
 @Composable
-private fun ToolCircle(onClick: () -> Unit, size: Int = 38, content: @Composable () -> Unit) {
+private fun ToolCircle(onClick: () -> Unit, active: Boolean = false, size: Int = 42, content: @Composable () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
     Box(
         Modifier.size(size.dp).clip(CircleShape)
-            .background(Color(0xB31E1E24))
-            .border(BorderStroke(1.dp, Color(0x66FFFFFF)), CircleShape)
+            .background(if (active) primary else Color(0xB31E1E24))
+            .border(BorderStroke(1.dp, if (active) primary else Color(0x66FFFFFF)), CircleShape)
             .noRippleClickable(onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -873,39 +902,26 @@ private fun ToolCircle(onClick: () -> Unit, size: Int = 38, content: @Composable
 }
 
 @Composable
-private fun ValuePill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.height(38.dp).defaultMinSize(minWidth = 38.dp).clip(CircleShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color(0xB31E1E24))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
-    }
-}
-
-@Composable
-private fun SleepTimerPill(s: PlayerUiState.Ready, vm: PlayerViewModel, onClick: () -> Unit) {
-    var secondsRemaining by remember(s.uri) { mutableLongStateOf(0L) }
+private fun SleepTimerButton(s: PlayerUiState.Ready, vm: PlayerViewModel, onClick: () -> Unit) {
     LaunchedEffect(s.sleepTimerEndElapsedMs) {
         val endElapsedMs = s.sleepTimerEndElapsedMs
-        if (endElapsedMs == null) {
-            secondsRemaining = 0L
-        } else {
+        if (endElapsedMs != null) {
             while (true) {
                 val remainingMs = (endElapsedMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                secondsRemaining = (remainingMs + 999L) / 1_000L
                 if (remainingMs == 0L) break
                 delay(500L)
             }
             vm.dispatch(PlayerEvent.SleepTimerFinished)
         }
     }
-    ValuePill(
-        label = if (s.sleepTimerRemainingMs == null) "مؤقت" else formatMinuteSecond(secondsRemaining * 1_000L),
-        selected = s.sleepTimerRemainingMs != null,
-        onClick = onClick
-    )
+    ToolCircle(onClick = onClick, active = s.sleepTimerRemainingMs != null) {
+        Icon(
+            Icons.Default.Timer,
+            if (s.sleepTimerRemainingMs == null) "مؤقت النوم" else formatMinuteSecond(s.sleepTimerRemainingMs),
+            tint = Color.White,
+            modifier = Modifier.size(21.dp)
+        )
+    }
 }
 
 @Composable
@@ -937,7 +953,7 @@ private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier:
     val accent = MaterialTheme.colorScheme.primary
 
     Row(modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(formatTime(position), Modifier.width(46.dp), color = Color.White, fontSize = 12.sp, maxLines = 1)
+        Text(formatTime(position), Modifier.width(46.dp), color = Color.White, fontSize = 13.sp, maxLines = 1)
         Box(Modifier.weight(1f).height(44.dp)) {
             Canvas(
                 Modifier.fillMaxWidth().height(32.dp).align(Alignment.Center)
@@ -991,7 +1007,7 @@ private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier:
                         .background(Color(0xCC000000), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     color = Color.White,
-                    fontSize = 11.sp
+                    fontSize = 13.sp
                 )
             }
         }
@@ -999,7 +1015,7 @@ private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier:
             "-${formatMinuteSecond((s.durationMs - position).coerceAtLeast(0L))}",
             Modifier.width(52.dp),
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             textAlign = TextAlign.End,
             maxLines = 1
         )

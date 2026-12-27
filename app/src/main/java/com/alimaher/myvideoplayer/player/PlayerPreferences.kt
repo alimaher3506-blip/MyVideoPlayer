@@ -21,6 +21,7 @@ data class PlayerSettings(
     val controlsTimeoutMs: Int = 3_500,
     val doubleTapSeek: Boolean = true,
     val doubleTapSeekMs: Int = 10_000,
+    val pinchScreenshotGesture: Boolean = true,
     val edgeVolumeGesture: Boolean = true,
     val edgeBrightnessGesture: Boolean = true,
     val longPressSpeed: Boolean = true,
@@ -57,6 +58,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         val timeout = intPreferencesKey("controls_timeout_ms")
         val doubleTap = booleanPreferencesKey("double_tap_seek")
         val doubleTapMs = intPreferencesKey("double_tap_seek_ms")
+        val pinchScreenshot = booleanPreferencesKey("pinch_screenshot_gesture")
         val volumeGesture = booleanPreferencesKey("edge_volume_gesture")
         val brightnessGesture = booleanPreferencesKey("edge_brightness_gesture")
         val longPress = booleanPreferencesKey("long_press_speed")
@@ -105,7 +107,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         }
     }
     suspend fun clearRecentlyWatched() { context.playerDataStore.edit { it.remove(recentlyWatchedKey) } }
-    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 4) } }
+    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 11) } }
 
     val settings: Flow<PlayerSettings> = safePreferences.map { p ->
         PlayerSettings(
@@ -113,6 +115,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             controlsTimeoutMs = (p[K.timeout] ?: defaults.controlsTimeoutMs).coerceIn(1_000, 15_000),
             doubleTapSeek = p[K.doubleTap] ?: defaults.doubleTapSeek,
             doubleTapSeekMs = (p[K.doubleTapMs] ?: defaults.doubleTapSeekMs).coerceIn(1_000, 60_000),
+            pinchScreenshotGesture = p[K.pinchScreenshot] ?: defaults.pinchScreenshotGesture,
             edgeVolumeGesture = p[K.volumeGesture] ?: defaults.edgeVolumeGesture,
             edgeBrightnessGesture = p[K.brightnessGesture] ?: defaults.edgeBrightnessGesture,
             longPressSpeed = p[K.longPress] ?: defaults.longPressSpeed,
@@ -149,6 +152,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.timeout] = value.controlsTimeoutMs.coerceIn(1_000, 15_000)
             p[K.doubleTap] = value.doubleTapSeek
             p[K.doubleTapMs] = value.doubleTapSeekMs.coerceIn(1_000, 60_000)
+            p[K.pinchScreenshot] = value.pinchScreenshotGesture
             p[K.volumeGesture] = value.edgeVolumeGesture
             p[K.brightnessGesture] = value.edgeBrightnessGesture
             p[K.longPress] = value.longPressSpeed
