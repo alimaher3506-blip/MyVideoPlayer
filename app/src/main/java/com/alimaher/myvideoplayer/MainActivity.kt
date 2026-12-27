@@ -229,7 +229,7 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
                                 position(decoderInfo.offset)
                                 limit(decoderInfo.offset + decoderInfo.size)
                             }
-                            pendingPcm = ByteArray(pcm.remaining()).also(pcm::get)
+                            pendingPcm = ByteArray(pcm.remaining()).also { pcm.get(it) }
                             pendingOffset = 0
                             nextPresentationTimeUs = decoderInfo.presentationTimeUs
                         }
@@ -269,7 +269,7 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
                             position(encoderInfo.offset)
                             limit(encoderInfo.offset + encoderInfo.size)
                         }
-                        val bytes = ByteArray(encoded.remaining()).also(encoded::get)
+                        val bytes = ByteArray(encoded.remaining()).also { encoded.get(it) }
                         stream.write(bytes)
                     }
                     if (encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) encoderEos = true
