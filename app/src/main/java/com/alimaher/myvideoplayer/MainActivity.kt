@@ -868,7 +868,7 @@ private fun Home(
                     val size = video.size.coerceAtLeast(0L)
                     if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size
                 }
-                "عدد الفيديوهات: ${selectedVideos.size}\nالحجم الإجمالي: ${totalBytes / (1024.0 * 1024.0)} MB"
+                "عدد الفيديوهات: ${selectedVideos.size}\nالحجم الإجمالي: ${String.format(Locale.US, "%.1f MB", totalBytes / (1024.0 * 1024.0))}"
             }
         }.getOrElse { "تعذر قراءة خصائص الفيديو" }
         AlertDialog(
@@ -986,8 +986,8 @@ private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, a
 }
 
 @Composable
-private fun BrickPyramidIcon(tint: Color, contentDescription: String) {
-    Canvas(Modifier.size(24.dp).semantics { this.contentDescription = contentDescription }) {
+private fun BrickPyramidIcon(tint: Color, label: String) {
+    Canvas(Modifier.size(24.dp).semantics { this.contentDescription = label }) {
         val mortar = 1.5.dp.toPx()
         val brickWidth = 4.dp.toPx()
         val brickHeight = 3.75.dp.toPx()
@@ -1033,7 +1033,7 @@ private fun groupVideosSmartly(videos: List<Video>): SmartVideoGroups {
         .toSortedMap()
         .forEach { (key, entries) ->
             groups += SmartVideoGroup(
-                key = "series-${key.hashCode()}",
+                key = "series:$key",
                 title = key,
                 videos = entries.sortedWith(compareBy<Video> { extractEpisodeNumber(it.name) ?: Int.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
             )
