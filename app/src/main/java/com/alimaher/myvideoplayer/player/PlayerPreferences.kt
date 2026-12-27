@@ -47,7 +47,7 @@ data class PlayerSettings(
     val showRemainingTime: Boolean = true,
     val showVideoCardBorders: Boolean = false,
     val toolbarAlignRight: Boolean = true,
-    val toolbarOrder: String = "speed,sleep,background,mute,orientation,screenshot"
+    val toolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation"
 )
 
 data class SavedPlayback(val positionMs: Long = 0L, val speed: Float = 1f, val aspectMode: String = "fit", val brightness: Float = 0.5f)
@@ -84,7 +84,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         val showRemainingTime = booleanPreferencesKey("show_remaining_time")
         val showVideoCardBorders = booleanPreferencesKey("show_video_card_borders")
         val toolbarAlignRight = booleanPreferencesKey("toolbar_align_right")
-        val toolbarOrder = stringPreferencesKey("toolbar_order")
+        val toolbarOrderKey = stringPreferencesKey("toolbar_order")
     }
 
     private val defaults = PlayerSettings()
@@ -98,7 +98,7 @@ class PlayerPreferencesRepository(private val context: Context) {
     val recentlyWatched: Flow<List<String>> = safePreferences.map { prefs ->
         prefs[recentlyWatchedKey].orEmpty().split('\n').filter(String::isNotBlank)
     }
-    val theme: Flow<Int> = safePreferences.map { it[themeKey] ?: 1 }
+    val theme: Flow<Int> = safePreferences.map { (it[themeKey] ?: 1).coerceIn(0, 10) }
     suspend fun saveHomePreferences(value: String) { context.playerDataStore.edit { it[homePrefsKey] = value } }
     suspend fun recordRecentlyWatched(uri: String) {
         context.playerDataStore.edit { prefs ->
@@ -107,7 +107,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         }
     }
     suspend fun clearRecentlyWatched() { context.playerDataStore.edit { it.remove(recentlyWatchedKey) } }
-    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 11) } }
+    suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 10) } }
 
     val settings: Flow<PlayerSettings> = safePreferences.map { p ->
         PlayerSettings(
@@ -141,7 +141,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime,
             showVideoCardBorders = p[K.showVideoCardBorders] ?: defaults.showVideoCardBorders,
             toolbarAlignRight = p[K.toolbarAlignRight] ?: defaults.toolbarAlignRight,
-            toolbarOrder = p[K.toolbarOrder]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder
+            toolbarOrder = p[K.toolbarOrderKey]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder
         )
     }
 
@@ -178,7 +178,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.showRemainingTime] = value.showRemainingTime
             p[K.showVideoCardBorders] = value.showVideoCardBorders
             p[K.toolbarAlignRight] = value.toolbarAlignRight
-            p[K.toolbarOrder] = value.toolbarOrder
+            p[K.toolbarOrderKey] = value.toolbarOrder
         }
     }
 
