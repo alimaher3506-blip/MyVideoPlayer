@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +37,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -311,7 +311,7 @@ class MainActivity : ComponentActivity() {
         setContent { NovaPlayerApp() }
     }
 
-    private fun queryVideos(): List<Video> {
+    private fun queryVideos(): List<Video> = runCatching {
         val out = mutableListOf<Video>()
         val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.BUCKET_DISPLAY_NAME, MediaStore.Video.Media.DATE_ADDED)
@@ -322,9 +322,27 @@ class MainActivity : ComponentActivity() {
             val duration = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val folder = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
             val date = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-            while (c.moveToNext()) out += Video(c.getLong(id), c.getString(name) ?: "Video", ContentUris.withAppendedId(collection, c.getLong(id)), c.getLong(size), c.getLong(duration), c.getString(folder) ?: "الفيديوهات", c.getLong(date))
+            while (c.moveToNext()) {
+                runCatching {
+                    val idValue = c.getLong(id)
+                    Video(
+                        idValue,
+                        c.getString(name).orEmpty().ifBlank { "Video" },
+                        ContentUris.withAppendedId(collection, idValue),
+                        c.getLong(size).coerceAtLeast(0L),
+                        c.getLong(duration).coerceAtLeast(0L),
+                        c.getString(folder).orEmpty().ifBlank { "الفيديوهات" },
+                        c.getLong(date)
+                    )
+                }.onSuccess { video -> out.add(video) }.onFailure { error ->
+                    Log.w("MainActivity", "Skipping malformed video row", error)
+                }
+            }
         }
-        return out
+        out
+    }.getOrElse { error ->
+        Log.e("MainActivity", "Unable to query videos safely", error)
+        emptyList()
     }
 
     @Composable
@@ -442,7 +460,11 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(themeSpec.gradient)), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Box(
-                                    Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(Brush.verticalGradient(themeSpec.gradient)),
+                                    Modifier
+                                        .size(84.dp)
+                                        .clip(RoundedCornerShape(26.dp))
+                                        .background(Brush.linearGradient(listOf(Color(0xFFFF9800), Color(0xFFEF6C00))))
+                                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)), RoundedCornerShape(26.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Default.PlayArrow, "Nova Player", tint = Color.White, modifier = Modifier.size(64.dp))
@@ -522,7 +544,12 @@ private fun Home(
         }
     }
 
-    val smartVideoGroups = remember(visible) { groupVideosSmartly(visible) }
+    val smartVideoGroups = remember(visible) {
+        runCatching { groupVideosSmartly(visible) }.getOrElse { error ->
+            Log.w("MainActivity", "Smart grouping failed; using ungrouped videos", error)
+            SmartVideoGroups(emptyList(), visible)
+        }
+    }
     LaunchedEffect(smartGroupingNotice) {
         if (smartGroupingNotice != null) {
             delay(2200)
@@ -935,11 +962,20 @@ private fun Home(
 @Composable
 private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifier, accent: Color) {
     val context = LocalContext.current
-    val thumbnail by produceState<ImageBitmap?>(initialValue = VideoThumbnailCache.get(video.id), key1 = video.id) {
-        val loadJob = launch {
-            value = VideoThumbnailCache.load(context, video.id, video.uri)
+    val cachedThumbnail = remember(video.id) { runCatching { VideoThumbnailCache.get(video.id) }.getOrNull() }
+    val thumbnail by if (cachedThumbnail != null) {
+        rememberUpdatedState(cachedThumbnail)
+    } else {
+        produceState<ImageBitmap?>(initialValue = null, key1 = video.id) {
+            try {
+                value = runCatching { VideoThumbnailCache.load(context, video.id, video.uri) }
+                    .getOrElse { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        Log.w("MainActivity", "Thumbnail failed for ${video.id}", error)
+                        null
+                    }
+            }
         }
-        awaitDispose { loadJob.cancel() }
     }
 
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
@@ -1319,14 +1355,12 @@ private fun Settings(
                             }
                         }
                         SettingsSectionHeader(Icons.Default.DragHandle, "ترتيب شريط أدوات المشغل", accent)
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().height(336.dp),
-                            userScrollEnabled = false
-                        ) {
-                            itemsIndexed(toolbarOrder, key = { _, tool -> tool }) { _, tool ->
+                        Column(Modifier.fillMaxWidth()) {
+                            toolbarOrder.forEach { tool ->
+                                key(tool) {
                                 val label = toolbarTools.first { it.first == tool }.second
                                 Row(
-                                    Modifier.fillMaxWidth().animateItemPlacement().height(56.dp),
+                                    Modifier.fillMaxWidth().height(56.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -1349,6 +1383,7 @@ private fun Settings(
                                             )
                                         }
                                     )
+                                }
                                 }
                             }
                         }
