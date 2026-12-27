@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -77,7 +79,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
-import java.nio.ByteBuffer
 import android.media.MediaCodec
 import java.util.Locale
 import java.io.FileOutputStream
@@ -180,15 +181,17 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
         setInteger(android.media.MediaFormat.KEY_BIT_RATE, 192_000)
     }
     val decoder = MediaCodec.createDecoderByType(sourceMime)
-    val encoder = MediaCodec.createEncoderByType("audio/mpeg")
+    var encoder: MediaCodec? = null
     var decoderStarted = false
     var encoderStarted = false
     try {
+        val mp3Encoder = MediaCodec.createEncoderByType("audio/mpeg")
+        encoder = mp3Encoder
         decoder.configure(sourceFormat, null, null, 0)
-        encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        mp3Encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         decoder.start()
         decoderStarted = true
-        encoder.start()
+        mp3Encoder.start()
         encoderStarted = true
         val decoderInfo = MediaCodec.BufferInfo()
         val encoderInfo = MediaCodec.BufferInfo()
@@ -236,31 +239,31 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
                 }
 
                 if (pendingOffset < pendingPcm.size) {
-                    val inputIndex = encoder.dequeueInputBuffer(0)
+                    val inputIndex = mp3Encoder.dequeueInputBuffer(0)
                     if (inputIndex >= 0) {
-                        val inputBuffer = encoder.getInputBuffer(inputIndex) ?: error("Encoder input buffer unavailable")
+                        val inputBuffer = mp3Encoder.getInputBuffer(inputIndex) ?: error("Encoder input buffer unavailable")
                         inputBuffer.clear()
                         val availableBytes = minOf(pendingPcm.size - pendingOffset, inputBuffer.remaining())
                         val chunkSize = availableBytes - availableBytes % bytesPerFrame
                         if (chunkSize <= 0) error("MP3 encoder input buffer is too small")
                         inputBuffer.put(pendingPcm, pendingOffset, chunkSize)
-                        encoder.queueInputBuffer(inputIndex, 0, chunkSize, nextPresentationTimeUs, 0)
+                        mp3Encoder.queueInputBuffer(inputIndex, 0, chunkSize, nextPresentationTimeUs, 0)
                         nextPresentationTimeUs += chunkSize.toLong() * 1_000_000L / bytesPerFrame / sampleRate
                         pendingOffset += chunkSize
                     }
                 }
 
                 if (decoderEos && pendingOffset >= pendingPcm.size && !encoderInputEos) {
-                    val inputIndex = encoder.dequeueInputBuffer(10_000)
+                    val inputIndex = mp3Encoder.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
-                        encoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        mp3Encoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         encoderInputEos = true
                     }
                 }
 
-                var outputIndex = encoder.dequeueOutputBuffer(encoderInfo, 0)
+                var outputIndex = mp3Encoder.dequeueOutputBuffer(encoderInfo, 0)
                 while (outputIndex >= 0) {
-                    val outputBuffer = encoder.getOutputBuffer(outputIndex)
+                    val outputBuffer = mp3Encoder.getOutputBuffer(outputIndex)
                     if (encoderInfo.size > 0 && outputBuffer != null && encoderInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                         val encoded = outputBuffer.duplicate().apply {
                             position(encoderInfo.offset)
@@ -270,8 +273,8 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
                         stream.write(bytes)
                     }
                     if (encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) encoderEos = true
-                    encoder.releaseOutputBuffer(outputIndex, false)
-                    outputIndex = encoder.dequeueOutputBuffer(encoderInfo, 0)
+                    mp3Encoder.releaseOutputBuffer(outputIndex, false)
+                    outputIndex = mp3Encoder.dequeueOutputBuffer(encoderInfo, 0)
                 }
             }
             stream.flush()
@@ -279,8 +282,10 @@ private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int,
     } finally {
         if (decoderStarted) runCatching { decoder.stop() }
         decoder.release()
-        if (encoderStarted) runCatching { encoder.stop() }
-        encoder.release()
+        encoder?.let { codec ->
+            if (encoderStarted) runCatching { codec.stop() }
+            codec.release()
+        }
     }
 }
 
@@ -857,13 +862,13 @@ private fun Home(
         val details = runCatching {
             if (selectedVideos.size == 1) {
                 val video = selectedVideos.single()
-                "الاسم: ${video.name}\\nالمجلد: ${video.folder}\\nالحجم: ${video.sizeText}\\nالمدة: ${video.durationText}"
+                "الاسم: ${video.name}\nالمجلد: ${video.folder}\nالحجم: ${video.sizeText}\nالمدة: ${video.durationText}"
             } else {
                 val totalBytes = selectedVideos.fold(0L) { total, video ->
                     val size = video.size.coerceAtLeast(0L)
                     if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size
                 }
-                "عدد الفيديوهات: ${selectedVideos.size}\\nالحجم الإجمالي: ${totalBytes / (1024.0 * 1024.0)} MB"
+                "عدد الفيديوهات: ${selectedVideos.size}\nالحجم الإجمالي: ${totalBytes / (1024.0 * 1024.0)} MB"
             }
         }.getOrElse { "تعذر قراءة خصائص الفيديو" }
         AlertDialog(
@@ -982,7 +987,7 @@ private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, a
 
 @Composable
 private fun BrickPyramidIcon(tint: Color, contentDescription: String) {
-    Canvas(Modifier.size(24.dp)) {
+    Canvas(Modifier.size(24.dp).semantics { this.contentDescription = contentDescription }) {
         val mortar = 1.5.dp.toPx()
         val brickWidth = 4.dp.toPx()
         val brickHeight = 3.75.dp.toPx()
@@ -1010,7 +1015,7 @@ private data class SmartVideoGroups(val groups: List<SmartVideoGroup>, val ungro
 private fun groupVideosSmartly(videos: List<Video>): SmartVideoGroups {
     val screenRecordings = videos.filter { video ->
         val source = "${video.name} ${video.folder}".lowercase(Locale.ROOT)
-        listOf("screen", "record", "capture", "screenshot", "xrecorder", "mobizen", "تسجيل").any(source::contains) ||
+        listOf("screen", "record", "capture", "screenshot", "xrecorder", "mobizen", "تسجيل").any { keyword -> source.contains(keyword) } ||
             Regex("(?<![\\p{L}\\p{N}])az(?![\\p{L}\\p{N})", RegexOption.IGNORE_CASE).containsMatchIn(source)
     }
     val remaining = videos.filterNot { it in screenRecordings }
