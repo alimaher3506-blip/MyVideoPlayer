@@ -47,7 +47,8 @@ data class PlayerSettings(
     val showRemainingTime: Boolean = true,
     val showVideoCardBorders: Boolean = false,
     val toolbarAlignRight: Boolean = true,
-    val toolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation"
+    val toolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation",
+    val smartGroupingEnabled: Boolean = false
 )
 
 data class SavedPlayback(val positionMs: Long = 0L, val speed: Float = 1f, val aspectMode: String = "fit", val brightness: Float = 0.5f)
@@ -85,6 +86,7 @@ class PlayerPreferencesRepository(private val context: Context) {
         val showVideoCardBorders = booleanPreferencesKey("show_video_card_borders")
         val toolbarAlignRight = booleanPreferencesKey("toolbar_align_right")
         val toolbarOrderKey = stringPreferencesKey("toolbar_order")
+        val smartGrouping = booleanPreferencesKey("smart_grouping_enabled")
     }
 
     private val defaults = PlayerSettings()
@@ -141,7 +143,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime,
             showVideoCardBorders = p[K.showVideoCardBorders] ?: defaults.showVideoCardBorders,
             toolbarAlignRight = p[K.toolbarAlignRight] ?: defaults.toolbarAlignRight,
-            toolbarOrder = p[K.toolbarOrderKey]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder
+            toolbarOrder = p[K.toolbarOrderKey]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder,
+            smartGroupingEnabled = p[K.smartGrouping] ?: defaults.smartGroupingEnabled
         )
     }
 
@@ -179,6 +182,7 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.showVideoCardBorders] = value.showVideoCardBorders
             p[K.toolbarAlignRight] = value.toolbarAlignRight
             p[K.toolbarOrderKey] = value.toolbarOrder
+            p[K.smartGrouping] = value.smartGroupingEnabled
         }
     }
 
