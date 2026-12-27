@@ -23,6 +23,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -141,6 +143,8 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
     var forwardChevronFrame by remember { mutableIntStateOf(0) }
     var playPulse by remember { mutableIntStateOf(0) }
     var showPlayPulse by remember { mutableStateOf(false) }
+    var guideDismissed by remember(video.uri) { mutableStateOf(false) }
+    var guideRequested by remember(video.uri) { mutableStateOf(false) }
     val screenshotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             captureScope.launch {
@@ -496,8 +500,21 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
-                        XPlayerControls(current, queue, vm, onBack, onCleanScreenshot)
+                        XPlayerControls(current, queue, vm, onBack, onCleanScreenshot) {
+                            guideRequested = true
+                            guideDismissed = false
+                        }
                     }
+                }
+
+                if (guideRequested || (!current.settings.hasSeenPlayerGuide && !guideDismissed)) {
+                    ProGestureCoachmarkOverlay(
+                        onDismiss = {
+                            guideRequested = false
+                            guideDismissed = true
+                            vm.dispatch(PlayerEvent.ToggleSetting("hasSeenPlayerGuide", true))
+                        }
+                    )
                 }
 
                 if (current.locked && lockedUnlockVisible) {
@@ -524,6 +541,146 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
         }
     }
     }
+}
+
+@Composable
+private fun ProGestureCoachmarkOverlay(onDismiss: () -> Unit) {
+    val scrollState = rememberScrollState()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xD90A0B0E))
+            .verticalScroll(scrollState)
+            .noRippleClickable(onDismiss)
+            .padding(horizontal = 10.dp, vertical = 18.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 420.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CoachmarkSide(
+                    modifier = Modifier.weight(0.22f),
+                    icon = Icons.Default.WbSunny,
+                    title = "السطوع",
+                    detail = "سحب رأسي",
+                    arrowsUp = true
+                )
+                Column(
+                    Modifier.weight(0.56f).padding(horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Canvas(Modifier.size(42.dp, 28.dp)) {
+                        drawLine(Color.White, Offset(size.width / 2f, size.height), Offset(size.width / 2f, 5f), 3f)
+                        drawLine(Color.White, Offset(size.width / 2f, 5f), Offset(size.width / 2f - 7f, 13f), 3f)
+                        drawLine(Color.White, Offset(size.width / 2f, 5f), Offset(size.width / 2f + 7f, 13f), 3f)
+                    }
+                    Text(
+                        "أدوات التشغيل: السرعة، المؤقت، والتدوير",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0x33FFFFFF))
+                            .border(BorderStroke(1.dp, Color(0x55FFFFFF)), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 10.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        CoachmarkBadge("نقر مزدوج بالمنتصف: تشغيل / إيقاف")
+                        CoachmarkBadge("ضغط مطول: تسريع مؤقت")
+                        Canvas(Modifier.size(86.dp, 30.dp)) {
+                            val center = size.width / 2f
+                            val y = size.height / 2f
+                            drawLine(Color.White, Offset(5f, y), Offset(center - 8f, y), 3f)
+                            drawLine(Color.White, Offset(size.width - 5f, y), Offset(center + 8f, y), 3f)
+                            drawLine(Color.White, Offset(center - 8f, y), Offset(center - 18f, y - 8f), 3f)
+                            drawLine(Color.White, Offset(center - 8f, y), Offset(center - 18f, y + 8f), 3f)
+                            drawLine(Color.White, Offset(center + 8f, y), Offset(center + 18f, y - 8f), 3f)
+                            drawLine(Color.White, Offset(center + 8f, y), Offset(center + 18f, y + 8f), 3f)
+                        }
+                        Text(
+                            "ضمّ إصبعين للداخل: لقطة شاشة فورية",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Text("فهمت، ابدأ المشاهدة", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                CoachmarkSide(
+                    modifier = Modifier.weight(0.22f),
+                    icon = Icons.Default.VolumeUp,
+                    title = "الصوت",
+                    detail = "سحب رأسي",
+                    arrowsUp = false
+                )
+            }
+            Text(
+                "« 10s     10s »\nنقر مزدوج للتقديم والترجيع",
+                modifier = Modifier.align(Alignment.Center).offset(y = 126.dp),
+                color = Color.White,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoachmarkSide(
+    modifier: Modifier,
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    arrowsUp: Boolean
+) {
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(105.dp)) {
+            val x = size.width / 2f
+            val top = if (arrowsUp) size.height * .18f else size.height * .82f
+            val bottom = if (arrowsUp) size.height * .82f else size.height * .18f
+            drawLine(Color.White, Offset(x, top), Offset(x, bottom), 3f)
+            drawLine(Color.White, Offset(x, top), Offset(x - 8f, top + if (arrowsUp) 10f else -10f), 3f)
+            drawLine(Color.White, Offset(x, top), Offset(x + 8f, top + if (arrowsUp) 10f else -10f), 3f)
+            drawLine(Color.White, Offset(x, bottom), Offset(x - 8f, bottom + if (arrowsUp) -10f else 10f), 3f)
+            drawLine(Color.White, Offset(x, bottom), Offset(x + 8f, bottom + if (arrowsUp) -10f else 10f), 3f)
+        }
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(27.dp))
+        Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(detail, color = Color.White.copy(alpha = .8f), fontSize = 10.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CoachmarkBadge(text: String) {
+    Text(
+        text,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x22FFFFFF)).padding(horizontal = 7.dp, vertical = 7.dp),
+        color = Color.White,
+        fontSize = 11.sp,
+        textAlign = TextAlign.Center
+    )
 }
 
 @Composable
@@ -561,7 +718,8 @@ private fun XPlayerControls(
     queue: List<Video>,
     vm: PlayerViewModel,
     onBack: () -> Unit,
-    onCleanScreenshot: () -> Unit
+    onCleanScreenshot: () -> Unit,
+    onShowGuide: () -> Unit
 ) {
     var showSpeedDrawer by remember { mutableStateOf(false) }
     var showSleepDrawer by remember { mutableStateOf(false) }
@@ -597,6 +755,7 @@ private fun XPlayerControls(
             PlayerIcon(Icons.Default.MoreVert, 28, "المزيد", Modifier.size(42.dp).noRippleClickable { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) })
             Spacer(Modifier.width(10.dp))
             PlayerIcon(Icons.Default.PlaylistPlay, 28, "قائمة التشغيل", Modifier.size(42.dp).noRippleClickable { showPlaylist = true })
+            PlayerIcon(Icons.Default.HelpOutline, 24, "شرح الإيماءات", Modifier.size(42.dp).noRippleClickable(onShowGuide))
             Text(
                 s.title,
                 Modifier.weight(1f).padding(horizontal = 12.dp),
