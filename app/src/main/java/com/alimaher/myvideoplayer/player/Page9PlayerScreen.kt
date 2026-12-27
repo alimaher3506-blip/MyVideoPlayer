@@ -50,8 +50,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.calculateCentroid
-import androidx.compose.ui.input.pointer.calculateZoom
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -138,6 +136,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
 
     val state by vm.state.collectAsStateWithLifecycle()
     var gestureSpeed by remember { mutableStateOf(false) }
+    var multiTouchGesture by remember { mutableStateOf(false) }
     var activeSideOsd by remember { mutableStateOf<String?>(null) }
     var osdTrigger by remember { mutableIntStateOf(0) }
     var seekRippleVisible by remember { mutableStateOf(false) }
@@ -300,6 +299,10 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                             detectVerticalDragGestures(
                                 onDragStart = { offset ->
                                     ignoreVerticalDrag = false
+                                    if (multiTouchGesture) {
+                                        ignoreVerticalDrag = true
+                                        return@detectVerticalDragGestures
+                                    }
                                     if (offset.y < size.height * 0.10f || offset.y > size.height * 0.88f) {
                                         ignoreVerticalDrag = true
                                         return@detectVerticalDragGestures
@@ -315,7 +318,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                     }
                                 },
                                 onVerticalDrag = { change, amount ->
-                                    if (ignoreVerticalDrag) return@detectVerticalDragGestures
+                                    if (ignoreVerticalDrag || multiTouchGesture) return@detectVerticalDragGestures
                                     change.consume()
                                     verticalDelta += amount
                                     val fraction = -verticalDelta / (size.height * 0.65f)
@@ -334,16 +337,35 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                             )
                         }
                         .pointerInput(current.settings.pinchScreenshotGesture, current.locked) {
-                            if (!current.locked && current.settings.pinchScreenshotGesture) {
-                                var pinchZoom = 1f
-                                awaitEachGesture {
-                                    awaitPointerEventScope {
-                                        do {
-                                            val event = awaitPointerEvent()
-                                            if (event.changes.count { it.pressed } >= 2) {
-                                                val zoom = event.calculateZoom()
+                            var pinchZoom = 1f
+                            awaitEachGesture {
+                                try {
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val pointers = event.changes.filter { it.pressed }
+                                        if (pointers.size >= 2) {
+                                            multiTouchGesture = true
+                                            if (!current.locked && current.settings.pinchScreenshotGesture) {
+                                                val centroid = Offset(
+                                                    pointers.map { it.position.x }.average().toFloat(),
+                                                    pointers.map { it.position.y }.average().toFloat()
+                                                )
+                                                val previousCentroid = Offset(
+                                                    pointers.map { it.previousPosition.x }.average().toFloat(),
+                                                    pointers.map { it.previousPosition.y }.average().toFloat()
+                                                )
+                                                val currentRadius = pointers.map { change ->
+                                                    val dx = change.position.x - centroid.x
+                                                    val dy = change.position.y - centroid.y
+                                                    Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+                                                }.average().toFloat()
+                                                val previousRadius = pointers.map { change ->
+                                                    val dx = change.previousPosition.x - previousCentroid.x
+                                                    val dy = change.previousPosition.y - previousCentroid.y
+                                                    Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+                                                }.average().toFloat()
+                                                val zoom = if (previousRadius > 0f) currentRadius / previousRadius else 1f
                                                 if (zoom < 1f) pinchZoom *= zoom else if (zoom > 1f) pinchZoom = 1f
-                                                val centroid = event.calculateCentroid(useCurrent = true)
                                                 val inSafeZone =
                                                     centroid.x > size.width * 0.12f &&
                                                         centroid.x < size.width * 0.88f &&
@@ -357,8 +379,10 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                                 }
                                                 event.changes.forEach { if (it.pressed) it.consume() }
                                             }
-                                        } while (event.changes.any { it.pressed })
-                                    }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                } finally {
+                                    multiTouchGesture = false
                                 }
                             }
                         }
