@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shadow
@@ -81,8 +83,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import java.util.Locale
-import java.io.FileOutputStream
 
 data class Video(
     val id: Long,
@@ -117,17 +122,14 @@ private val appThemeSpecs = listOf(
     AppThemeSpec(2, "داكن", listOf(Color(0xFF121316), Color(0xFF1C1E24)), Color(0xFF23262E), Color(0xFF64B5F6), false),
     AppThemeSpec(3, "أزرق ليلي", listOf(Color(0xFF071324), Color(0xFF0F2342)), Color(0xFF132B4F), Color(0xFF38BDF8), false),
     AppThemeSpec(4, "وردي متوهج", listOf(Color(0xFFF452C2), Color(0xFF9B4A7E), Color(0xFF4A3548)), Color(0xFF4E2646), Color(0xFFFF85D8), true),
-    AppThemeSpec(5, "أحمر قرمزي", listOf(Color(0xFFE60000), Color(0xFF8C1D1D), Color(0xFF381E1E)), Color(0xFF4A1616), Color(0xFFFF6B6B), true),
+    AppThemeSpec(5, "مرجاني دافئ", listOf(Color(0xFFE94068), Color(0xFFEB5E4B), Color(0xFFEE7B34)), Color(0xFF4A1F24), Color(0xFFFF8A65), true),
     AppThemeSpec(6, "أزرق ليموني", listOf(Color(0xFF008FD5), Color(0xFF1F8A70), Color(0xFF9AB800)), Color(0xFF16423C), Color(0xFFAEE800), true),
     AppThemeSpec(7, "أخضر زمردي", listOf(Color(0xFF32E032), Color(0xFF248F24), Color(0xFF2E4A2E)), Color(0xFF1B421B), Color(0xFF69F0AE), true),
-    AppThemeSpec(8, "أزرق ملكي", listOf(Color(0xFF2B2BFF), Color(0xFF2929A3), Color(0xFF16164D)), Color(0xFF1D1D66), Color(0xFF7C83FF), true),
     AppThemeSpec(9, "بنفسجي غروب", listOf(Color(0xFF9D4EDD), Color(0xFFD63384), Color(0xFFE85D4A)), Color(0xFF4A1D4E), Color(0xFFFF8FA3), true),
     AppThemeSpec(10, "سماوي محيطي", listOf(Color(0xFF38C6F4), Color(0xFF1D7A9E), Color(0xFF284B59)), Color(0xFF173E4F), Color(0xFF64DFDF), true)
 )
 
-private val videoRowShape = RoundedCornerShape(6.dp)
 private val folderRowShape = RoundedCornerShape(10.dp)
-private val videoRowBorder = BorderStroke(1.dp, Color(0xFF2C2C2C))
 private val videoRowNameStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 private val videoRowMetadataStyle = TextStyle(color = Color.Gray, fontSize = 11.sp)
 
@@ -137,7 +139,7 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
         val displayName = sourceName.substringBeforeLast('.', sourceName) + ".mp3"
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
             if (Build.VERSION.SDK_INT >= 29) {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/NovaPlayer")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -154,7 +156,7 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
                             extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
                         } ?: error("No audio track found")
                         extractor.selectTrack(audioTrack)
-                        transcodeAudioTrackToMp3(extractor, audioTrack, output.fileDescriptor)
+                        transcodeAudioTrackToAac(extractor, audioTrack, output.fileDescriptor)
                     } finally {
                         extractor.release()
                     }
@@ -175,121 +177,150 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
     }
 }
 
-private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int, outputDescriptor: java.io.FileDescriptor) {
+private fun transcodeAudioTrackToAac(extractor: MediaExtractor, trackIndex: Int, outputDescriptor: java.io.FileDescriptor) {
     val sourceFormat = extractor.getTrackFormat(trackIndex)
-    val sourceMime = sourceFormat.getString(android.media.MediaFormat.KEY_MIME) ?: error("Unknown audio format")
-    val sampleRate = sourceFormat.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
-    val channelCount = sourceFormat.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+    val sourceMime = sourceFormat.getString(MediaFormat.KEY_MIME) ?: error("Unknown audio format")
+    val sampleRate = sourceFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+    val channelCount = sourceFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
     require(sampleRate > 0) { "Invalid audio sample rate" }
     require(channelCount > 0) { "Invalid audio channel count" }
-    val encoderFormat = android.media.MediaFormat.createAudioFormat("audio/mpeg", sampleRate, channelCount).apply {
-        setInteger(android.media.MediaFormat.KEY_BIT_RATE, 192_000)
+    val encoderMime = MediaFormat.MIMETYPE_AUDIO_AAC
+    val encoderFormat = MediaFormat.createAudioFormat(encoderMime, sampleRate, channelCount).apply {
+        setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+        setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
     }
     val decoder = MediaCodec.createDecoderByType(sourceMime)
     var encoder: MediaCodec? = null
+    var muxer: MediaMuxer? = null
     var decoderStarted = false
     var encoderStarted = false
+    var muxerStarted = false
     try {
-        val mp3Encoder = MediaCodec.createEncoderByType("audio/mpeg")
-        encoder = mp3Encoder
+        val hardwareEncoder = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { codec ->
+            codec.isEncoder &&
+                codec.supportedTypes.any { it.equals(encoderMime, ignoreCase = true) } &&
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) codec.isHardwareAccelerated
+                else !codec.name.startsWith("OMX.google.") && !codec.name.startsWith("c2.android."))
+        } ?: error("No hardware AAC encoder available")
+        val aacEncoder = MediaCodec.createByCodecName(hardwareEncoder.name)
+        encoder = aacEncoder
+        val outputMuxer = MediaMuxer(outputDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        muxer = outputMuxer
         decoder.configure(sourceFormat, null, null, 0)
-        mp3Encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        aacEncoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         decoder.start()
         decoderStarted = true
-        mp3Encoder.start()
+        aacEncoder.start()
         encoderStarted = true
         val decoderInfo = MediaCodec.BufferInfo()
         val encoderInfo = MediaCodec.BufferInfo()
+        val muxerInfo = MediaCodec.BufferInfo()
         var extractorEos = false
         var decoderEos = false
         var encoderInputEos = false
         var encoderEos = false
+        var muxerTrackIndex = -1
         var pendingPcm = ByteArray(0)
         var pendingOffset = 0
         var nextPresentationTimeUs = 0L
         val bytesPerFrame = channelCount * 2
-        FileOutputStream(outputDescriptor).let { stream ->
-            while (!encoderEos) {
-                if (!extractorEos) {
-                    val inputIndex = decoder.dequeueInputBuffer(10_000)
-                    if (inputIndex >= 0) {
-                        val inputBuffer = decoder.getInputBuffer(inputIndex) ?: error("Decoder input buffer unavailable")
-                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
-                        if (sampleSize < 0) {
-                            decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            extractorEos = true
-                        } else {
-                            decoder.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
-                            extractor.advance()
+        while (!encoderEos) {
+            if (!extractorEos) {
+                val inputIndex = decoder.dequeueInputBuffer(10_000)
+                if (inputIndex >= 0) {
+                    val inputBuffer = decoder.getInputBuffer(inputIndex) ?: error("Decoder input buffer unavailable")
+                    val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                    if (sampleSize < 0) {
+                        decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        extractorEos = true
+                    } else {
+                        decoder.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
+                        extractor.advance()
+                    }
+                }
+            }
+
+            if (pendingOffset >= pendingPcm.size && !decoderEos) {
+                val outputIndex = decoder.dequeueOutputBuffer(decoderInfo, 10_000)
+                if (outputIndex >= 0) {
+                    val outputBuffer = decoder.getOutputBuffer(outputIndex)
+                    if (decoderInfo.size > 0 && outputBuffer != null) {
+                        val pcm = outputBuffer.duplicate().apply {
+                            position(decoderInfo.offset)
+                            limit(decoderInfo.offset + decoderInfo.size)
                         }
+                        pendingPcm = ByteArray(pcm.remaining()).also { pcm.get(it) }
+                        pendingOffset = 0
+                        nextPresentationTimeUs = decoderInfo.presentationTimeUs
                     }
+                    if (decoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) decoderEos = true
+                    decoder.releaseOutputBuffer(outputIndex, false)
                 }
+            }
 
-                if (pendingOffset >= pendingPcm.size && !decoderEos) {
-                    val outputIndex = decoder.dequeueOutputBuffer(decoderInfo, 10_000)
-                    if (outputIndex >= 0) {
-                        val outputBuffer = decoder.getOutputBuffer(outputIndex)
-                        if (decoderInfo.size > 0 && outputBuffer != null) {
-                            val pcm = outputBuffer.duplicate().apply {
-                                position(decoderInfo.offset)
-                                limit(decoderInfo.offset + decoderInfo.size)
-                            }
-                            pendingPcm = ByteArray(pcm.remaining()).also { pcm.get(it) }
-                            pendingOffset = 0
-                            nextPresentationTimeUs = decoderInfo.presentationTimeUs
-                        }
-                        if (decoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) decoderEos = true
-                        decoder.releaseOutputBuffer(outputIndex, false)
-                    }
+            if (pendingOffset < pendingPcm.size) {
+                val inputIndex = aacEncoder.dequeueInputBuffer(0)
+                if (inputIndex >= 0) {
+                    val inputBuffer = aacEncoder.getInputBuffer(inputIndex) ?: error("Encoder input buffer unavailable")
+                    inputBuffer.clear()
+                    val availableBytes = minOf(pendingPcm.size - pendingOffset, inputBuffer.remaining())
+                    val chunkSize = availableBytes - availableBytes % bytesPerFrame
+                    if (chunkSize <= 0) error("AAC encoder input buffer is too small")
+                    inputBuffer.put(pendingPcm, pendingOffset, chunkSize)
+                    aacEncoder.queueInputBuffer(inputIndex, 0, chunkSize, nextPresentationTimeUs, 0)
+                    nextPresentationTimeUs += chunkSize.toLong() * 1_000_000L / bytesPerFrame / sampleRate
+                    pendingOffset += chunkSize
                 }
+            }
 
-                if (pendingOffset < pendingPcm.size) {
-                    val inputIndex = mp3Encoder.dequeueInputBuffer(0)
-                    if (inputIndex >= 0) {
-                        val inputBuffer = mp3Encoder.getInputBuffer(inputIndex) ?: error("Encoder input buffer unavailable")
-                        inputBuffer.clear()
-                        val availableBytes = minOf(pendingPcm.size - pendingOffset, inputBuffer.remaining())
-                        val chunkSize = availableBytes - availableBytes % bytesPerFrame
-                        if (chunkSize <= 0) error("MP3 encoder input buffer is too small")
-                        inputBuffer.put(pendingPcm, pendingOffset, chunkSize)
-                        mp3Encoder.queueInputBuffer(inputIndex, 0, chunkSize, nextPresentationTimeUs, 0)
-                        nextPresentationTimeUs += chunkSize.toLong() * 1_000_000L / bytesPerFrame / sampleRate
-                        pendingOffset += chunkSize
-                    }
+            if (decoderEos && pendingOffset >= pendingPcm.size && !encoderInputEos) {
+                val inputIndex = aacEncoder.dequeueInputBuffer(10_000)
+                if (inputIndex >= 0) {
+                    aacEncoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    encoderInputEos = true
                 }
+            }
 
-                if (decoderEos && pendingOffset >= pendingPcm.size && !encoderInputEos) {
-                    val inputIndex = mp3Encoder.dequeueInputBuffer(10_000)
-                    if (inputIndex >= 0) {
-                        mp3Encoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        encoderInputEos = true
-                    }
-                }
-
-                var outputIndex = mp3Encoder.dequeueOutputBuffer(encoderInfo, 0)
-                while (outputIndex >= 0) {
-                    val outputBuffer = mp3Encoder.getOutputBuffer(outputIndex)
+            var outputIndex = aacEncoder.dequeueOutputBuffer(encoderInfo, 0)
+            while (outputIndex != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    check(!muxerStarted) { "AAC encoder output format changed more than once" }
+                    muxerTrackIndex = outputMuxer.addTrack(aacEncoder.outputFormat)
+                    outputMuxer.start()
+                    muxerStarted = true
+                } else if (outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                    Unit
+                } else if (outputIndex >= 0) {
+                    val outputBuffer = aacEncoder.getOutputBuffer(outputIndex)
                     if (encoderInfo.size > 0 && outputBuffer != null && encoderInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                        check(muxerStarted) { "AAC encoder produced samples before its output format was available" }
                         val encoded = outputBuffer.duplicate().apply {
                             position(encoderInfo.offset)
                             limit(encoderInfo.offset + encoderInfo.size)
-                        }
-                        val bytes = ByteArray(encoded.remaining()).also { encoded.get(it) }
-                        stream.write(bytes)
+                        }.slice()
+                        muxerInfo.set(0, encoderInfo.size, encoderInfo.presentationTimeUs, encoderInfo.flags)
+                        outputMuxer.writeSampleData(muxerTrackIndex, encoded, muxerInfo)
                     }
                     if (encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) encoderEos = true
-                    mp3Encoder.releaseOutputBuffer(outputIndex, false)
-                    outputIndex = mp3Encoder.dequeueOutputBuffer(encoderInfo, 0)
+                    aacEncoder.releaseOutputBuffer(outputIndex, false)
+                } else {
+                    error("AAC encoder failed with code $outputIndex")
                 }
+                outputIndex = aacEncoder.dequeueOutputBuffer(encoderInfo, 0)
             }
-            stream.flush()
+            if (encoderEos) break
         }
+        check(muxerStarted) { "AAC encoder did not produce an output format" }
     } finally {
         if (decoderStarted) runCatching { decoder.stop() }
         decoder.release()
         encoder?.let { codec ->
             if (encoderStarted) runCatching { codec.stop() }
             codec.release()
+        }
+        muxer?.let { outputMuxer ->
+            if (muxerStarted) runCatching { outputMuxer.stop() }
+            outputMuxer.release()
         }
     }
 }
@@ -398,7 +429,6 @@ class MainActivity : ComponentActivity() {
                             videos = videos,
                             watchedUris = watchedUris,
                             useCases = useCases,
-                            showVideoCardBorders = settings.showVideoCardBorders,
                             smartGroupingEnabled = settings.smartGroupingEnabled,
                             toggleSmartGrouping = { updateSetting { it.copy(smartGroupingEnabled = !settings.smartGroupingEnabled) } },
                             refresh = { videos = queryVideos() },
@@ -442,7 +472,6 @@ class MainActivity : ComponentActivity() {
                                     videos = videos,
                                     watchedUris = watchedUris,
                                     useCases = useCases,
-                                    showVideoCardBorders = settings.showVideoCardBorders,
                                     smartGroupingEnabled = settings.smartGroupingEnabled,
                                     toggleSmartGrouping = { updateSetting { it.copy(smartGroupingEnabled = !settings.smartGroupingEnabled) } },
                                     refresh = { videos = queryVideos() },
@@ -493,7 +522,6 @@ private fun Home(
     videos: List<Video>,
     watchedUris: List<String>,
     useCases: PlayerUseCases,
-    showVideoCardBorders: Boolean,
     smartGroupingEnabled: Boolean,
     toggleSmartGrouping: () -> Unit,
     refresh: () -> Unit,
@@ -606,7 +634,7 @@ private fun Home(
                         IconButton({ confirmDeleteSelection = true }) { Icon(Icons.Default.Delete, "حذف", tint = Color.White) }
                         Box {
                             IconButton({ showSelectionMenu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
-                            DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = surface) {
+                            DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = Color(0xF51A1B20)) {
                                 DropdownMenuItem(text = { Text("تحويل إلى MP3", color = Color.White) }, onClick = {
                                     showSelectionMenu = false
                                     val selected = videos.filter { it.id in selectedIds }
@@ -645,15 +673,29 @@ private fun Home(
                                 Text(openedFolder!!, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         } else if (searchExpanded) {
-                            OutlinedTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                singleLine = true,
-                                placeholder = { Text("ابحث عن فيديو...", fontSize = 13.sp) },
-                                trailingIcon = { IconButton({ searchExpanded = false; query = "" }) { Icon(Icons.Default.Close, null, Modifier.size(18.dp)) } },
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = Color.Gray)
-                            )
+                            Row(
+                                Modifier.fillMaxWidth().height(40.dp)
+                                    .background(Color.White.copy(alpha = 0.16f), CircleShape)
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BasicTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                    decorationBox = { innerTextField ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (query.isEmpty()) Text("ابحث عن فيديو...", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+                                            innerTextField()
+                                        }
+                                    }
+                                )
+                                IconButton({ searchExpanded = false; query = "" }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Close, null, Modifier.size(18.dp), tint = Color.White)
+                                }
+                            }
                         } else {
                             Text(stringResource(R.string.app_name), fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         }
@@ -664,7 +706,7 @@ private fun Home(
                         }
                         Box {
                             IconButton({ showSortMenu = true }) { Icon(Icons.Default.Sort, "ترتيب", tint = Color.White) }
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = surface) {
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = Color(0xF51A1B20)) {
                                 SortOption.entries.forEach { opt ->
                                     DropdownMenuItem(
                                         text = { Text(opt.label, color = if (sortBy == opt) accent else Color.White) },
@@ -739,7 +781,7 @@ private fun Home(
                     item(key = "recently_watched_list", contentType = "recently_watched_list") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(historyVideos.take(8), key = { "hist_${it.uri}" }, contentType = { "compact_video_card" }) { vid ->
-                                CompactVideoCard(vid, resumePositions, accent, surface, showVideoCardBorders, open)
+                                CompactVideoCard(vid, resumePositions, accent, open)
                             }
                         }
                     }
@@ -759,7 +801,7 @@ private fun Home(
                     item(key = "empty_history", contentType = "empty_state") { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
                     items(historyVideos, key = { it.id }, contentType = { "video_row" }) { vid ->
-                        VideoRow(vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders, selectedIds.contains(vid.id),
+                        VideoRow(vid, resumePositions, accent, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                             onInfo = { propertyVideos = listOf(vid) },
@@ -796,7 +838,7 @@ private fun Home(
                     if (group.key !in collapsedSmartGroups) {
                         items(group.videos, key = { "${group.key}_${it.id}" }, contentType = { "video_row" }) { vid ->
                             SmartVideoRow(
-                                vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders,
+                                vid, resumePositions, accent,
                                 selectedIds.contains(vid.id), selectionMode,
                                 onOpen = open,
                                 onToggleSelection = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
@@ -824,7 +866,7 @@ private fun Home(
                 }
                 items(smartVideoGroups.ungrouped, key = { "single_${it.id}" }, contentType = { "video_row" }) { vid ->
                     SmartVideoRow(
-                        vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders,
+                        vid, resumePositions, accent,
                         selectedIds.contains(vid.id), selectionMode,
                         onOpen = open,
                         onToggleSelection = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
@@ -850,7 +892,7 @@ private fun Home(
                 }
             } else {
                 items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
-                    VideoRow(vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders, selectedIds.contains(vid.id),
+                    VideoRow(vid, resumePositions, accent, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
                         onInfo = { propertyVideos = listOf(vid) },
@@ -879,14 +921,13 @@ private fun Home(
 
     smartGroupingNotice?.let { enabled ->
         Box(
-            Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
+            Modifier
+                .align(Alignment.BottomCenter).padding(bottom = 84.dp)
                 .clip(CircleShape)
-                .background(accent)
-                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)), CircleShape)
+                .background(Color(0xEB323336))
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)), CircleShape))
             Text(
                 if (enabled) "تم تشغيل التنظيم الذكي" else "تم إيقاف التنظيم الذكي",
                 color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
@@ -984,7 +1025,7 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
         }
     }
 
-    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1A1A))) {
+    Box(modifier.clip(RectangleShape).background(Color(0xFF1A1A1A))) {
         thumbnail?.let {
             Image(
                 bitmap = it,
@@ -999,27 +1040,24 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
             }
         }
         Row(
-            modifier = Modifier.align(Alignment.BottomStart)
+            modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                .padding(horizontal = 5.dp, vertical = 1.dp),
+                .background(Color(0xD94A4B50), RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("${format(video.duration)} ▶", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("${format(video.duration)} ▶", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, accent: Color, surface: Color, showVideoCardBorders: Boolean, open: (Video) -> Unit) {
+private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, accent: Color, open: (Video) -> Unit) {
     val progress = remember(video.id, video.duration, resumePositions) {
         if (video.duration > 0) ((resumePositions[video.uri.toString()] ?: 0L).toFloat() / video.duration).coerceIn(0f, 1f) else 0f
     }
     Column(
         Modifier.width(128.dp).height(94.dp)
-            .background(surface.copy(alpha = 0.72f), videoRowShape)
-            .then(if (showVideoCardBorders) Modifier.border(videoRowBorder, videoRowShape) else Modifier)
-            .clip(videoRowShape)
             .clickable { open(video) }
     ) {
         Thumbnail(video, progress, Modifier.fillMaxWidth().height(72.dp), accent)
@@ -1134,8 +1172,6 @@ private fun SmartVideoRow(
     video: Video,
     resumePositions: Map<String, Long>,
     accent: Color,
-    surface: Color,
-    showVideoCardBorders: Boolean,
     isSelected: Boolean,
     selectionMode: Boolean,
     onOpen: (Video) -> Unit,
@@ -1148,7 +1184,7 @@ private fun SmartVideoRow(
     onDelete: (Video) -> Unit
 ) {
     VideoRow(
-        video, resumePositions, accent, surface, showVideoCardBorders, isSelected,
+        video, resumePositions, accent, isSelected,
         onClick = { if (selectionMode) onToggleSelection(video) else onOpen(video) },
         onLongClick = { onLongSelect(video) },
         onInfo = { onInfo(video) },
@@ -1165,8 +1201,6 @@ private fun VideoRow(
     video: Video,
     resumePositions: Map<String, Long>,
     accent: Color,
-    surface: Color,
-    showVideoCardBorders: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1188,24 +1222,15 @@ private fun VideoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(86.dp)
-            .clip(videoRowShape)
-            .background(if (isSelected) accent.copy(alpha = 0.16f) else surface)
-            .then(
-                when {
-                    isSelected -> Modifier.border(1.dp, accent, videoRowShape)
-                    showVideoCardBorders -> Modifier.border(videoRowBorder, videoRowShape)
-                    else -> Modifier
-                }
-            )
+            .height(104.dp)
             .combinedClickable(onClick = rowOnClick, onLongClick = rowOnLongClick)
             .padding(vertical = 4.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Thumbnail(video, progress, Modifier.size(124.dp, 70.dp), accent)
+            Thumbnail(video, progress, Modifier.size(118.dp, 96.dp), accent)
             if (isSelected) {
-                Icon(Icons.Default.CheckCircle, null, tint = accent, modifier = Modifier.align(Alignment.TopStart).padding(3.dp).size(18.dp).background(Color.Black, CircleShape))
+                Icon(Icons.Default.CheckCircle, null, tint = accent, modifier = Modifier.align(Alignment.TopStart).padding(3.dp).size(18.dp))
             }
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
@@ -1216,7 +1241,7 @@ private fun VideoRow(
             IconButton({ showMenu = true }, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Default.MoreVert, null, tint = Color.LightGray, modifier = Modifier.size(18.dp))
             }
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = surface) {
+            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = Color(0xF51A1B20)) {
                 DropdownMenuItem(text = { Text("مشاركة", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
                     val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, video.uri) }
@@ -1288,18 +1313,21 @@ private fun Settings(
         .filter { it in defaultToolbarOrder }
         .distinct()
     val normalizedToolbarOrder = configuredToolbarOrder + defaultToolbarOrder.filterNot(configuredToolbarOrder::contains)
-    var toolbarOrder by remember(settings.toolbarOrder) { mutableStateOf(normalizedToolbarOrder) }
-    val latestToolbarOrder = rememberUpdatedState(toolbarOrder)
+    val toolbarOrderState = remember(settings.toolbarOrder) { mutableStateOf(normalizedToolbarOrder) }
+    var toolbarOrder by toolbarOrderState
     val moveToolbarItem = rememberUpdatedState<(String, Int) -> Unit>({ tool, step ->
-        val currentIndex = latestToolbarOrder.value.indexOf(tool)
-        val targetIndex = (currentIndex + step).coerceIn(0, latestToolbarOrder.value.lastIndex)
+        val currentOrder = toolbarOrderState.value
+        val currentIndex = currentOrder.indexOf(tool)
+        val targetIndex = (currentIndex + step).coerceIn(0, currentOrder.lastIndex)
         if (currentIndex != targetIndex) {
-            val reordered = latestToolbarOrder.value.toMutableList()
+            val reordered = currentOrder.toMutableList()
             val movedTool = reordered.removeAt(currentIndex)
             reordered.add(targetIndex, movedTool)
-            toolbarOrder = reordered
-            update { s -> s.copy(toolbarOrder = reordered.joinToString(",")) }
+            toolbarOrderState.value = reordered
         }
+    })
+    val persistToolbarOrder = rememberUpdatedState<() -> Unit>({
+        update { s -> s.copy(toolbarOrder = toolbarOrderState.value.joinToString(",")) }
     })
     Scaffold(
         containerColor = bg,
@@ -1334,7 +1362,6 @@ private fun Settings(
                                 ThemeSwatch(spec, theme == spec.id || previewThemeId == spec.id, setTheme, setPreviewTheme)
                             }
                         }
-                        SettingSwitch("إظهار حدود بطاقات الفيديو", settings.showVideoCardBorders) { update { s -> s.copy(showVideoCardBorders = it) } }
                     }
                 }
             }
@@ -1377,10 +1404,12 @@ private fun Settings(
                                         modifier = Modifier.padding(horizontal = 12.dp).size(26.dp).pointerInput(tool) {
                                             var accumulatedDrag = 0f
                                             detectVerticalDragGestures(
+                                                onDragEnd = { persistToolbarOrder.value() },
+                                                onDragCancel = { persistToolbarOrder.value() },
                                                 onVerticalDrag = { change, dragAmount ->
                                                     change.consume()
                                                     accumulatedDrag += dragAmount
-                                                    val threshold = 48.dp.toPx()
+                                                    val threshold = 28.dp.toPx()
                                                     if (kotlin.math.abs(accumulatedDrag) >= threshold) {
                                                         moveToolbarItem.value(tool, if (accumulatedDrag > 0f) 1 else -1)
                                                         accumulatedDrag %= threshold
