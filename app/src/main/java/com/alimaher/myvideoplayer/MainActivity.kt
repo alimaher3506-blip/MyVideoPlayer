@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.MediaExtractor
-import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -25,6 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,6 +80,7 @@ import java.util.concurrent.TimeUnit
 import java.nio.ByteBuffer
 import android.media.MediaCodec
 import java.util.Locale
+import java.io.FileOutputStream
 
 data class Video(
     val id: Long,
@@ -132,46 +134,33 @@ private val videoDurationStyle = TextStyle(color = Color.White, fontSize = 10.sp
 suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Uri, sourceName: String): Result<Uri> = withContext(Dispatchers.IO) {
     runCatching {
         val resolver = context.contentResolver
-        val displayName = sourceName.substringBeforeLast('.', sourceName) + ".m4a"
+        val displayName = sourceName.substringBeforeLast('.', sourceName) + ".mp3"
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+            if (Build.VERSION.SDK_INT >= 29) {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/NovaPlayer")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
         }
         val outputUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: error("Unable to create output audio file")
         try {
-            resolver.openFileDescriptor(source, "r")!!.use { input ->
-                resolver.openFileDescriptor(outputUri, "w")!!.use { output ->
+            resolver.openFileDescriptor(source, "r")?.use { input ->
+                resolver.openFileDescriptor(outputUri, "w")?.use { output ->
                     val extractor = MediaExtractor()
-                    extractor.setDataSource(input.fileDescriptor)
-                    val audioTrack = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
-                        ?: error("No audio track found")
-                    extractor.selectTrack(audioTrack)
-                    val muxer = MediaMuxer(output.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                    val muxerTrack = muxer.addTrack(extractor.getTrackFormat(audioTrack))
-                    muxer.start()
-                    val buffer = ByteBuffer.allocate(1024 * 1024)
-                    val info = MediaCodec.BufferInfo()
-                    while (true) {
-                        buffer.clear()
-                        val size = extractor.readSampleData(buffer, 0)
-                        if (size < 0) break
-                        info.offset = 0
-                        info.size = size
-                        info.presentationTimeUs = extractor.sampleTime
-                        info.flags = extractor.sampleFlags
-                        muxer.writeSampleData(muxerTrack, buffer, info)
-                        extractor.advance()
+                    try {
+                        extractor.setDataSource(input.fileDescriptor)
+                        val audioTrack = (0 until extractor.trackCount).firstOrNull {
+                            extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                        } ?: error("No audio track found")
+                        extractor.selectTrack(audioTrack)
+                        transcodeAudioTrackToMp3(extractor, audioTrack, output.fileDescriptor)
+                    } finally {
+                        extractor.release()
                     }
-                    muxer.stop()
-                    muxer.release()
-                    extractor.release()
-                }
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                } ?: error("Unable to open output audio file")
+            } ?: error("Unable to open source video")
+            if (Build.VERSION.SDK_INT >= 29) {
                 resolver.update(outputUri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
             }
             outputUri
@@ -179,6 +168,119 @@ suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Ur
             resolver.delete(outputUri, null, null)
             throw error
         }
+    }
+}
+
+private fun transcodeAudioTrackToMp3(extractor: MediaExtractor, trackIndex: Int, outputDescriptor: java.io.FileDescriptor) {
+    val sourceFormat = extractor.getTrackFormat(trackIndex)
+    val sourceMime = sourceFormat.getString(android.media.MediaFormat.KEY_MIME) ?: error("Unknown audio format")
+    val sampleRate = sourceFormat.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+    val channelCount = sourceFormat.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+    val encoderFormat = android.media.MediaFormat.createAudioFormat("audio/mpeg", sampleRate, channelCount).apply {
+        setInteger(android.media.MediaFormat.KEY_BIT_RATE, 192_000)
+    }
+    val decoder = MediaCodec.createDecoderByType(sourceMime)
+    val encoder = MediaCodec.createEncoderByType("audio/mpeg")
+    var decoderStarted = false
+    var encoderStarted = false
+    try {
+        decoder.configure(sourceFormat, null, null, 0)
+        encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        decoder.start()
+        decoderStarted = true
+        encoder.start()
+        encoderStarted = true
+        val decoderInfo = MediaCodec.BufferInfo()
+        val encoderInfo = MediaCodec.BufferInfo()
+        var extractorEos = false
+        var decoderEos = false
+        var encoderInputEos = false
+        var encoderEos = false
+        var pendingPcm = ByteArray(0)
+        var pendingOffset = 0
+        var nextPresentationTimeUs = 0L
+        val bytesPerFrame = channelCount * 2
+        FileOutputStream(outputDescriptor).let { stream ->
+            while (!encoderEos) {
+                if (!extractorEos) {
+                    val inputIndex = decoder.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val inputBuffer = decoder.getInputBuffer(inputIndex) ?: error("Decoder input buffer unavailable")
+                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                        if (sampleSize < 0) {
+                            decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            extractorEos = true
+                        } else {
+                            decoder.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                if (pendingOffset >= pendingPcm.size && !decoderEos) {
+                    val outputIndex = decoder.dequeueOutputBuffer(decoderInfo, 10_000)
+                    if (outputIndex >= 0) {
+                        val outputBuffer = decoder.getOutputBuffer(outputIndex)
+                        if (decoderInfo.size > 0 && outputBuffer != null) {
+                            val pcm = outputBuffer.duplicate().apply {
+                                position(decoderInfo.offset)
+                                limit(decoderInfo.offset + decoderInfo.size)
+                            }
+                            pendingPcm = ByteArray(pcm.remaining()).also(pcm::get)
+                            pendingOffset = 0
+                            nextPresentationTimeUs = decoderInfo.presentationTimeUs
+                        }
+                        if (decoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) decoderEos = true
+                        decoder.releaseOutputBuffer(outputIndex, false)
+                    }
+                }
+
+                if (pendingOffset < pendingPcm.size) {
+                    val inputIndex = encoder.dequeueInputBuffer(0)
+                    if (inputIndex >= 0) {
+                        val inputBuffer = encoder.getInputBuffer(inputIndex) ?: error("Encoder input buffer unavailable")
+                        inputBuffer.clear()
+                        val availableBytes = minOf(pendingPcm.size - pendingOffset, inputBuffer.remaining())
+                        val chunkSize = availableBytes - availableBytes % bytesPerFrame
+                        if (chunkSize <= 0) error("MP3 encoder input buffer is too small")
+                        inputBuffer.put(pendingPcm, pendingOffset, chunkSize)
+                        encoder.queueInputBuffer(inputIndex, 0, chunkSize, nextPresentationTimeUs, 0)
+                        nextPresentationTimeUs += chunkSize.toLong() * 1_000_000L / bytesPerFrame / sampleRate
+                        pendingOffset += chunkSize
+                    }
+                }
+
+                if (decoderEos && pendingOffset >= pendingPcm.size && !encoderInputEos) {
+                    val inputIndex = encoder.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        encoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        encoderInputEos = true
+                    }
+                }
+
+                var outputIndex = encoder.dequeueOutputBuffer(encoderInfo, 0)
+                while (outputIndex >= 0) {
+                    val outputBuffer = encoder.getOutputBuffer(outputIndex)
+                    if (encoderInfo.size > 0 && outputBuffer != null && encoderInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                        val encoded = outputBuffer.duplicate().apply {
+                            position(encoderInfo.offset)
+                            limit(encoderInfo.offset + encoderInfo.size)
+                        }
+                        val bytes = ByteArray(encoded.remaining()).also(encoded::get)
+                        stream.write(bytes)
+                    }
+                    if (encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) encoderEos = true
+                    encoder.releaseOutputBuffer(outputIndex, false)
+                    outputIndex = encoder.dequeueOutputBuffer(encoderInfo, 0)
+                }
+            }
+            stream.flush()
+        }
+    } finally {
+        if (decoderStarted) runCatching { decoder.stop() }
+        decoder.release()
+        if (encoderStarted) runCatching { encoder.stop() }
+        encoder.release()
     }
 }
 
@@ -270,6 +372,8 @@ class MainActivity : ComponentActivity() {
                             watchedUris = watchedUris,
                             useCases = useCases,
                             showVideoCardBorders = settings.showVideoCardBorders,
+                            smartGroupingEnabled = settings.smartGroupingEnabled,
+                            toggleSmartGrouping = { updateSetting { it.copy(smartGroupingEnabled = !settings.smartGroupingEnabled) } },
                             refresh = { videos = queryVideos() },
                             open = { v ->
                                 selectedUri = v.uri.toString()
@@ -312,6 +416,8 @@ class MainActivity : ComponentActivity() {
                                     watchedUris = watchedUris,
                                     useCases = useCases,
                                     showVideoCardBorders = settings.showVideoCardBorders,
+                                    smartGroupingEnabled = settings.smartGroupingEnabled,
+                                    toggleSmartGrouping = {},
                                     refresh = {},
                                     open = {},
                                     onClearHistory = {},
@@ -353,6 +459,8 @@ private fun Home(
     watchedUris: List<String>,
     useCases: PlayerUseCases,
     showVideoCardBorders: Boolean,
+    smartGroupingEnabled: Boolean,
+    toggleSmartGrouping: () -> Unit,
     refresh: () -> Unit,
     open: (Video) -> Unit,
     onClearHistory: () -> Unit,
@@ -372,7 +480,10 @@ private fun Home(
     var sortBy by remember { mutableStateOf(SortOption.NEWEST) }
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
-    var infoVideo by remember { mutableStateOf<Video?>(null) }
+    var propertyVideos by remember { mutableStateOf<List<Video>?>(null) }
+    var confirmDeleteSelection by remember { mutableStateOf(false) }
+    var smartGroupingNotice by remember { mutableStateOf<Boolean?>(null) }
+    var collapsedSmartGroups by remember { mutableStateOf(setOf<String>()) }
     var showSelectionMenu by remember { mutableStateOf(false) }
     var renameVideo by remember { mutableStateOf<Video?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -406,6 +517,13 @@ private fun Home(
         }
     }
 
+    val smartVideoGroups = remember(visible) { groupVideosSmartly(visible) }
+    LaunchedEffect(smartGroupingNotice) {
+        if (smartGroupingNotice != null) {
+            delay(2200)
+            smartGroupingNotice = null
+        }
+    }
     val historyVideos = remember(videos, watchedUris) {
         watchedUris.mapNotNull { uriStr -> videos.firstOrNull { it.uri.toString() == uriStr } }
     }
@@ -445,15 +563,17 @@ private fun Home(
                             }
                             selectedIds = emptySet()
                         }) { Icon(Icons.Default.Share, "مشاركة", tint = Color.White) }
+                        IconButton({ confirmDeleteSelection = true }) { Icon(Icons.Default.Delete, "حذف", tint = Color.White) }
                         Box {
                             IconButton({ showSelectionMenu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
                             DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = surface) {
-                                DropdownMenuItem(text = { Text("تحويل إلى M4A", color = Color.White) }, onClick = {
+                                DropdownMenuItem(text = { Text("تحويل إلى MP3", color = Color.White) }, onClick = {
                                     showSelectionMenu = false
                                     val selected = videos.filter { it.id in selectedIds }
                                     scope.launch {
-                                        selected.forEach { video -> extractAudioToNovaMusic(context, video.uri, video.name) }
-                                        android.widget.Toast.makeText(context, "تم استخراج الصوت إلى Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show()
+                                        val failed = selected.count { video -> extractAudioToNovaMusic(context, video.uri, video.name).isFailure }
+                                        val message = if (failed == 0) "تم حفظ ملفات MP3 في Music/NovaPlayer" else "تعذر تحويل $failed من الملفات إلى MP3"
+                                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 })
                                 DropdownMenuItem(text = { Text("إضافة إلى قائمة التشغيل", color = Color.White) }, onClick = {
@@ -466,19 +586,11 @@ private fun Home(
                                     android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
                                     selectedIds = emptySet()
                                 })
-                                DropdownMenuItem(text = { Text("حذف", color = Color.White) }, onClick = {
+                                DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = {
                                     showSelectionMenu = false
-                                    videos.filter { it.id in selectedIds }.forEach { context.contentResolver.delete(it.uri, null, null) }
-                                    refresh()
+                                    propertyVideos = runCatching { videos.filter { it.id in selectedIds } }.getOrNull()?.takeIf { it.isNotEmpty() }
                                     selectedIds = emptySet()
                                 })
-                                if (selectedIds.size == 1) {
-                                    DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = {
-                                        showSelectionMenu = false
-                                        infoVideo = videos.firstOrNull { it.id in selectedIds }
-                                        selectedIds = emptySet()
-                                    })
-                                }
                             }
                         }
                     }
@@ -520,6 +632,15 @@ private fun Home(
                                     )
                                 }
                             }
+                        }
+                        IconButton({
+                            toggleSmartGrouping()
+                            smartGroupingNotice = !smartGroupingEnabled
+                        }) {
+                            BrickPyramidIcon(
+                                tint = if (smartGroupingEnabled) accent else Color.White,
+                                contentDescription = "التنظيم الذكي"
+                            )
                         }
                         IconButton(settings) { Icon(Icons.Default.Settings, "الإعدادات", tint = Color.White) }
                     }
@@ -601,7 +722,7 @@ private fun Home(
                         VideoRow(vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders, selectedIds.contains(vid.id),
                             onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
-                            onInfo = { infoVideo = vid },
+                            onInfo = { propertyVideos = listOf(vid) },
                             onExtract = {
                                 scope.launch {
                                     extractAudioToNovaMusic(context, vid.uri, vid.name)
@@ -625,12 +746,74 @@ private fun Home(
                 items(folders, key = { "folder_${it.first}" }, contentType = { "folder_row" }) { (folder, items) ->
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
+            } else if (smartGroupingEnabled && tab == HomeTab.VIDEOS && openedFolder == null) {
+                smartVideoGroups.groups.forEach { group ->
+                    item(key = "smart_group_${group.key}", contentType = "smart_group") {
+                        SmartGroupHeader(group.title, group.videos.size, group.key !in collapsedSmartGroups, accent, surface) {
+                            collapsedSmartGroups = if (group.key in collapsedSmartGroups) collapsedSmartGroups - group.key else collapsedSmartGroups + group.key
+                        }
+                    }
+                    if (group.key !in collapsedSmartGroups) {
+                        items(group.videos, key = { "${group.key}_${it.id}" }, contentType = { "video_row" }) { vid ->
+                            SmartVideoRow(
+                                vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders,
+                                selectedIds.contains(vid.id), selectionMode,
+                                onOpen = open,
+                                onToggleSelection = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
+                                onLongSelect = { item -> haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + item.id },
+                                onInfo = { propertyVideos = listOf(it) },
+                                onExtract = { item ->
+                                    scope.launch {
+                                        extractAudioToNovaMusic(context, item.uri, item.name)
+                                            .onSuccess { android.widget.Toast.makeText(context, "تم حفظ ملف MP3 في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
+                                            .onFailure { android.widget.Toast.makeText(context, "تعذر تحويل الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                                    }
+                                },
+                                onAddToPlaylist = { item ->
+                                    scope.launch {
+                                        val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + item.uri.toString()).distinct()
+                                        useCases.saveHomePreferences(entries.joinToString("\n"))
+                                    }
+                                    android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                                onRename = { renameVideo = it; renameText = it.name },
+                                onDelete = { deleteVideo = it }
+                            )
+                        }
+                    }
+                }
+                items(smartVideoGroups.ungrouped, key = { "single_${it.id}" }, contentType = { "video_row" }) { vid ->
+                    SmartVideoRow(
+                        vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders,
+                        selectedIds.contains(vid.id), selectionMode,
+                        onOpen = open,
+                        onToggleSelection = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
+                        onLongSelect = { item -> haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + item.id },
+                        onInfo = { propertyVideos = listOf(it) },
+                        onExtract = { item ->
+                            scope.launch {
+                                extractAudioToNovaMusic(context, item.uri, item.name)
+                                    .onSuccess { android.widget.Toast.makeText(context, "تم حفظ ملف MP3 في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
+                                    .onFailure { android.widget.Toast.makeText(context, "تعذر تحويل الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                            }
+                        },
+                        onAddToPlaylist = { item ->
+                            scope.launch {
+                                val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + item.uri.toString()).distinct()
+                                useCases.saveHomePreferences(entries.joinToString("\n"))
+                            }
+                            android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        onRename = { renameVideo = it; renameText = it.name },
+                        onDelete = { deleteVideo = it }
+                    )
+                }
             } else {
                 items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
                     VideoRow(vid, resumePositions, accent, surface.copy(alpha = 0.72f), showVideoCardBorders, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
-                        onInfo = { infoVideo = vid },
+                        onInfo = { propertyVideos = listOf(vid) },
                         onExtract = {
                             scope.launch {
                                 extractAudioToNovaMusic(context, vid.uri, vid.name)
@@ -654,20 +837,60 @@ private fun Home(
         }
     }
 
-    infoVideo?.let { v ->
+    smartGroupingNotice?.let { enabled ->
+        Box(
+            Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
+                .clip(CircleShape)
+                .background(accent)
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)), CircleShape)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)), CircleShape))
+            Text(
+                if (enabled) "تم تشغيل التنظيم الذكي" else "تم إيقاف التنظيم الذكي",
+                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
+            )
+        }
+    }
+    propertyVideos?.let { selectedVideos ->
+        val details = runCatching {
+            if (selectedVideos.size == 1) {
+                val video = selectedVideos.single()
+                "الاسم: ${video.name}\\nالمجلد: ${video.folder}\\nالحجم: ${video.sizeText}\\nالمدة: ${video.durationText}"
+            } else {
+                val totalBytes = selectedVideos.fold(0L) { total, video ->
+                    val size = video.size.coerceAtLeast(0L)
+                    if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size
+                }
+                "عدد الفيديوهات: ${selectedVideos.size}\\nالحجم الإجمالي: ${totalBytes / (1024.0 * 1024.0)} MB"
+            }
+        }.getOrElse { "تعذر قراءة خصائص الفيديو" }
         AlertDialog(
-            onDismissRequest = { infoVideo = null },
+            onDismissRequest = { propertyVideos = null },
             containerColor = surface,
             title = { Text("خصائص الفيديو", color = Color.White, fontSize = 16.sp) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("الاسم: ${v.name}", color = Color.White, fontSize = 13.sp)
-                    Text("المجلد: ${v.folder}", color = Color.LightGray, fontSize = 12.sp)
-                    Text("الحجم: ${v.sizeText}", color = Color.LightGray, fontSize = 12.sp)
-                    Text("المدة: ${v.durationText}", color = Color.LightGray, fontSize = 12.sp)
-                }
+            text = { Text(details, color = Color.White, fontSize = 13.sp) },
+            confirmButton = { TextButton({ propertyVideos = null }) { Text("إغلاق", color = accent) } }
+        )
+    }
+    if (confirmDeleteSelection) {
+        val selectedVideos = videos.filter { it.id in selectedIds }
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSelection = false },
+            containerColor = surface,
+            title = { Text("حذف الفيديوهات المحددة؟", color = Color.White) },
+            text = { Text("سيتم حذف ${selectedVideos.size} فيديو نهائيًا.", color = Color.White) },
+            confirmButton = {
+                TextButton({
+                    val failed = selectedVideos.count { video -> runCatching { context.contentResolver.delete(video.uri, null, null) }.getOrDefault(0) == 0 }
+                    confirmDeleteSelection = false
+                    selectedIds = emptySet()
+                    refresh()
+                    if (failed > 0) android.widget.Toast.makeText(context, "تعذر حذف $failed من الفيديوهات", android.widget.Toast.LENGTH_LONG).show()
+                }) { Text("حذف", color = Color.Red) }
             },
-            confirmButton = { TextButton({ infoVideo = null }) { Text("إغلاق", color = accent) } }
+            dismissButton = { TextButton({ confirmDeleteSelection = false }) { Text("إلغاء", color = accent) } }
         )
     }
     renameVideo?.let { video ->
@@ -757,6 +980,138 @@ private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, a
     }
 }
 
+@Composable
+private fun BrickPyramidIcon(tint: Color, contentDescription: String) {
+    Canvas(Modifier.size(24.dp)) {
+        val mortar = 1.5.dp.toPx()
+        val brickWidth = 4.dp.toPx()
+        val brickHeight = 3.75.dp.toPx()
+        val rows = 4
+        val totalHeight = rows * brickHeight + (rows - 1) * mortar
+        for (row in 0 until rows) {
+            val count = row + 1
+            val rowWidth = count * brickWidth + (count - 1) * mortar
+            val left = (size.width - rowWidth) / 2f
+            val top = (size.height - totalHeight) / 2f + row * (brickHeight + mortar)
+            repeat(count) { column ->
+                drawRect(
+                    color = tint,
+                    topLeft = Offset(left + column * (brickWidth + mortar), top),
+                    size = Size(brickWidth, brickHeight)
+                )
+            }
+        }
+    }
+}
+
+private data class SmartVideoGroup(val key: String, val title: String, val videos: List<Video>)
+private data class SmartVideoGroups(val groups: List<SmartVideoGroup>, val ungrouped: List<Video>)
+
+private fun groupVideosSmartly(videos: List<Video>): SmartVideoGroups {
+    val screenRecordings = videos.filter { video ->
+        val source = "${video.name} ${video.folder}".lowercase(Locale.ROOT)
+        listOf("screen", "record", "capture", "screenshot", "xrecorder", "mobizen", "تسجيل").any(source::contains) ||
+            Regex("(?<![\\p{L}\\p{N}])az(?![\\p{L}\\p{N})", RegexOption.IGNORE_CASE).containsMatchIn(source)
+    }
+    val remaining = videos.filterNot { it in screenRecordings }
+    val series = remaining.groupBy { normalizeSeriesKey(it.name) }
+    val groups = mutableListOf<SmartVideoGroup>()
+    if (screenRecordings.isNotEmpty()) {
+        groups += SmartVideoGroup(
+            key = "screen-recordings",
+            title = "تسجيلات الشاشة",
+            videos = screenRecordings.sortedWith(compareBy<Video> { extractEpisodeNumber(it.name) ?: Int.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
+        )
+    }
+    val groupedIds = mutableSetOf<Long>()
+    series.filter { (key, entries) -> key.isNotBlank() && entries.size >= 2 }
+        .toSortedMap()
+        .forEach { (key, entries) ->
+            groups += SmartVideoGroup(
+                key = "series-${key.hashCode()}",
+                title = key,
+                videos = entries.sortedWith(compareBy<Video> { extractEpisodeNumber(it.name) ?: Int.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
+            )
+            groupedIds += entries.map { it.id }
+        }
+    val ungrouped = remaining.filter { it.id !in groupedIds }
+    return SmartVideoGroups(groups, ungrouped)
+}
+
+private fun normalizeSeriesKey(title: String): String {
+    var normalized = title.substringBeforeLast('.', title)
+        .replace(Regex("\\[[^]]*]"), " ")
+        .replace(Regex("\\([^)]*\\)"), " ")
+    normalized = normalized.replace(Regex("(?i)\\b(?:1080|720|480)p\\b|\\b(?:x264|x265|web[- ]?dl|bluray)\\b"), " ")
+    listOf(
+        Regex("(?i)\\bS\\d{1,2}\\s*E\\d{1,3}\\b"),
+        Regex("(?i)\\b(?:EP|E)\\s*0*\\d{1,3}\\b"),
+        Regex("(?i)\\bEpisode\\s*0*\\d{1,3}\\b"),
+        Regex("الحلقة\\s*0*\\d{1,3}", RegexOption.IGNORE_CASE),
+        Regex("حلقة\\s*0*\\d{1,3}", RegexOption.IGNORE_CASE),
+        Regex("موسم\\s*0*\\d{1,3}", RegexOption.IGNORE_CASE),
+        Regex("[-_ ]+\\d{1,3}\\s*$")
+    ).forEach { normalized = it.replace(normalized, " ") }
+    return normalized.replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+}
+
+private fun extractEpisodeNumber(title: String): Int? {
+    val patterns = listOf(
+        Regex("(?i)\\bS\\d{1,2}\\s*E(\\d{1,3})\\b"),
+        Regex("(?i)\\b(?:EP|E)\\s*0*(\\d{1,3})\\b"),
+        Regex("(?i)\\bEpisode\\s*0*(\\d{1,3})\\b"),
+        Regex("الحلقة\\s*0*(\\d{1,3})", RegexOption.IGNORE_CASE),
+        Regex("حلقة\\s*0*(\\d{1,3})", RegexOption.IGNORE_CASE),
+        Regex("[-_ ]+0*(\\d{1,3})\\s*$")
+    )
+    return patterns.firstNotNullOfOrNull { pattern -> pattern.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+}
+
+@Composable
+private fun SmartGroupHeader(title: String, count: Int, expanded: Boolean, accent: Color, surface: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(surface.copy(alpha = 0.9f))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(22.dp))
+        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 9.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$count", color = Color.LightGray, fontSize = 12.sp)
+        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Color.White, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun SmartVideoRow(
+    video: Video,
+    resumePositions: Map<String, Long>,
+    accent: Color,
+    surface: Color,
+    showVideoCardBorders: Boolean,
+    isSelected: Boolean,
+    selectionMode: Boolean,
+    onOpen: (Video) -> Unit,
+    onToggleSelection: (Video) -> Unit,
+    onLongSelect: (Video) -> Unit,
+    onInfo: (Video) -> Unit,
+    onExtract: (Video) -> Unit,
+    onAddToPlaylist: (Video) -> Unit,
+    onRename: (Video) -> Unit,
+    onDelete: (Video) -> Unit
+) {
+    VideoRow(
+        video, resumePositions, accent, surface, showVideoCardBorders, isSelected,
+        onClick = { if (selectionMode) onToggleSelection(video) else onOpen(video) },
+        onLongClick = { onLongSelect(video) },
+        onInfo = { onInfo(video) },
+        onExtract = { onExtract(video) },
+        onAddToPlaylist = { onAddToPlaylist(video) },
+        onRename = { onRename(video) },
+        onDelete = { onDelete(video) }
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoRow(
@@ -820,7 +1175,7 @@ private fun VideoRow(
                     val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, video.uri) }
                     context.startActivity(Intent.createChooser(intent, "مشاركة"))
                 })
-                DropdownMenuItem(text = { Text("تحويل إلى M4A / استخراج الصوت", color = Color.White, fontSize = 13.sp) }, onClick = {
+                DropdownMenuItem(text = { Text("تحويل إلى MP3 / استخراج الصوت", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
                     onExtract()
                 })
