@@ -644,7 +644,7 @@ private fun Home(
                         }) {
                             BrickPyramidIcon(
                                 tint = if (smartGroupingEnabled) accent else Color.White,
-                                contentDescription = "التنظيم الذكي"
+                                label = "التنظيم الذكي"
                             )
                         }
                         IconButton(settings) { Icon(Icons.Default.Settings, "الإعدادات", tint = Color.White) }
