@@ -967,14 +967,12 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
         rememberUpdatedState(cachedThumbnail)
     } else {
         produceState<ImageBitmap?>(initialValue = null, key1 = video.id) {
-            try {
-                value = runCatching { VideoThumbnailCache.load(context, video.id, video.uri) }
-                    .getOrElse { error ->
-                        if (error is kotlinx.coroutines.CancellationException) throw error
-                        Log.w("MainActivity", "Thumbnail failed for ${video.id}", error)
-                        null
-                    }
-            }
+            value = runCatching { VideoThumbnailCache.load(context, video.id, video.uri) }
+                .getOrElse { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    Log.w("MainActivity", "Thumbnail failed for ${video.id}", error)
+                    null
+                }
         }
     }
 
