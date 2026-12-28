@@ -44,7 +44,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -142,6 +141,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
     var seekRippleVisible by remember { mutableStateOf(false) }
     var seekRippleForward by remember { mutableStateOf(false) }
     var seekRippleTrigger by remember { mutableIntStateOf(0) }
+    var seekTapFraction by remember { mutableFloatStateOf(0.5f) }
     var playPulse by remember { mutableIntStateOf(0) }
     var showPlayPulse by remember { mutableStateOf(false) }
     var guideDismissed by remember(video.uri) { mutableStateOf(false) }
@@ -395,11 +395,13 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                                             showPlayPulse = true
                                             playPulse++
                                         } else if (point.x < size.width * 0.33f) {
+                                            seekTapFraction = (point.y / size.height).coerceIn(0.15f, 0.85f)
                                             seekRippleForward = false
                                             seekRippleVisible = true
                                             seekRippleTrigger++
                                             vm.dispatch(PlayerEvent.SeekBy(-10_000L))
                                         } else {
+                                            seekTapFraction = (point.y / size.height).coerceIn(0.15f, 0.85f)
                                             seekRippleForward = true
                                             seekRippleVisible = true
                                             seekRippleTrigger++
@@ -436,14 +438,14 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     VolumeBrightnessPill(
                         icon = Icons.Default.BrightnessHigh,
                         progress = current.brightness,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
                     )
                 }
                 if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
                     VolumeBrightnessPill(
                         icon = Icons.Default.VolumeUp,
                         progress = current.volume,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
                     )
                 }
 
@@ -469,9 +471,19 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     visible = !current.locked && !cleanCaptureInProgress && seekRippleVisible,
                     enter = fadeIn(tween(100)),
                     exit = fadeOut(tween(220)),
-                    modifier = Modifier.align(Alignment.Center)
+                    modifier = Modifier.align(if (seekRippleForward) Alignment.CenterEnd else Alignment.CenterStart)
+                        .fillMaxHeight().fillMaxWidth(0.35f)
+                        .clip(if (seekRippleForward) RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp) else RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
+                        .background(Color(0x591C1C1E))
                 ) {
-                    DirectionalSeekRipple(forward = seekRippleForward, trigger = seekRippleTrigger)
+                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val yOffset = with(LocalDensity.current) { ((seekTapFraction - 0.5f) * maxHeight.toPx()).toDp() }
+                        DirectionalSeekRipple(
+                            forward = seekRippleForward,
+                            trigger = seekRippleTrigger,
+                            modifier = Modifier.offset(y = yOffset)
+                        )
+                    }
                 }
 
                 AnimatedVisibility(
@@ -638,14 +650,14 @@ private fun ProGestureCoachmarkOverlay(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun DirectionalSeekRipple(forward: Boolean, trigger: Int) {
+private fun DirectionalSeekRipple(forward: Boolean, trigger: Int, modifier: Modifier = Modifier) {
     val animation = remember { Animatable(0f) }
     LaunchedEffect(trigger) {
         animation.snapTo(0f)
         animation.animateTo(1f, tween(650))
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val progress = animation.value
             val direction = if (forward) 1f else -1f
@@ -716,16 +728,16 @@ private fun CoachmarkBadge(text: String) {
 @Composable
 private fun VolumeBrightnessPill(icon: ImageVector, progress: Float, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.width(46.dp).height(168.dp).clip(CircleShape)
+        modifier = modifier.width(42.dp).height(150.dp).clip(CircleShape)
             .background(Color(0xCC1C1C1E))
             .border(BorderStroke(1.dp, Color(0x44FFFFFF)), CircleShape)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
         Box(
-            Modifier.width(5.dp).height(96.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
+            Modifier.width(4.dp).height(84.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))
         ) {
             Box(
                 Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f))
@@ -735,7 +747,7 @@ private fun VolumeBrightnessPill(icon: ImageVector, progress: Float, modifier: M
         Text(
             String.format(Locale.US, "%.0f%%", progress.coerceIn(0f, 1f) * 100f),
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold
         )
     }
@@ -769,12 +781,14 @@ private fun XPlayerControls(
 
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(110.dp)
-                .background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent)))
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                .height(58.dp).clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(130.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x73000000))))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                .height(78.dp).clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
         )
 
         Row(

@@ -716,8 +716,20 @@ private fun Home(
                             }
                         }
                         IconButton({
+                            val enableSmartGrouping = !smartGroupingEnabled
                             toggleSmartGrouping()
-                            smartGroupingNotice = !smartGroupingEnabled
+                            smartGroupingNotice = enableSmartGrouping
+                            if (enableSmartGrouping) {
+                                val orderedUris = runCatching {
+                                    val grouped = groupVideosSmartly(videos)
+                                    (grouped.groups.flatMap { it.videos } + grouped.ungrouped)
+                                        .map { it.uri.toString() }
+                                        .distinct()
+                                }.getOrDefault(emptyList())
+                                if (orderedUris.isNotEmpty()) {
+                                    scope.launch { useCases.saveHomePreferences(orderedUris.joinToString("\n")) }
+                                }
+                            }
                         }) {
                             BrickPyramidIcon(
                                 tint = if (smartGroupingEnabled) accent else Color.White,
