@@ -1145,28 +1145,32 @@ private fun SleepTimerButton(s: PlayerUiState.Ready, vm: PlayerViewModel, onClic
     }
     val remainingMs = s.sleepTimerEndElapsedMs?.let { (it - nowElapsed).coerceAtLeast(0L) }
     val active = remainingMs != null
-    Box(
-        Modifier.width(if (active) 88.dp else 42.dp).height(42.dp)
-            .clip(RoundedCornerShape(21.dp))
-            .background(if (active) MaterialTheme.colorScheme.primary else Color(0xB31E1E24))
-            .border(BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else Color(0x66FFFFFF)), RoundedCornerShape(21.dp))
-            .noRippleClickable(onClick),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = Modifier.height(42.dp).noRippleClickable(onClick),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
     ) {
-        Icon(
-            Icons.Default.Timer,
-            if (s.sleepTimerRemainingMs == null) "مؤقت النوم" else formatMinuteSecond(s.sleepTimerRemainingMs),
-            tint = Color.White,
-            modifier = Modifier.size(20.dp)
-        )
-        if (active) {
-            Text(
-                formatMinuteSecond(remainingMs ?: 0L),
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 27.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                Icons.Default.Timer,
+                if (s.sleepTimerRemainingMs == null) "مؤقت النوم" else formatMinuteSecond(s.sleepTimerRemainingMs),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(16.dp)
             )
+            if (active) {
+                Text(
+                    formatMinuteSecond(remainingMs ?: 0L),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
