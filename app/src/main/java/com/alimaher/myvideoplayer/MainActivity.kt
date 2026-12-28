@@ -88,6 +88,7 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.util.Locale
+import java.io.File
 
 data class Video(
     val id: Long,
@@ -976,11 +977,12 @@ private fun Home(
             text = { Text("سيتم حذف ${selectedVideos.size} فيديو نهائيًا.", color = Color.White) },
             confirmButton = {
                 TextButton({
-                    val failed = selectedVideos.count { video -> runCatching { context.contentResolver.delete(video.uri, null, null) }.getOrDefault(0) == 0 }
+                    val failed = selectedVideos.count { video -> !deleteVideoFromDevice(context, video.uri) }
                     confirmDeleteSelection = false
                     selectedIds = emptySet()
                     refresh()
-                    if (failed > 0) android.widget.Toast.makeText(context, "تعذر حذف $failed من الفيديوهات", android.widget.Toast.LENGTH_LONG).show()
+                    val message = if (failed == 0) "تم حذف الفيديوهات من الهاتف والتطبيق" else "تعذر حذف $failed من الفيديوهات"
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 }) { Text("حذف", color = Color.Red) }
             },
             dismissButton = { TextButton({ confirmDeleteSelection = false }) { Text("إلغاء", color = accent) } }
@@ -1012,7 +1014,16 @@ private fun Home(
             title = { Text("حذف الفيديو؟", color = Color.White) },
             text = { Text(video.name, color = Color.White) },
             confirmButton = {
-                TextButton({ context.contentResolver.delete(video.uri, null, null); refresh(); deleteVideo = null }) { Text("حذف", color = Color.Red) }
+                TextButton({
+                    val deleted = deleteVideoFromDevice(context, video.uri)
+                    refresh()
+                    deleteVideo = null
+                    android.widget.Toast.makeText(
+                        context,
+                        if (deleted) "تم حذف الفيديو من الهاتف والتطبيق" else "تعذر حذف الفيديو؛ تحقق من صلاحية الوصول للملف",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }) { Text("حذف", color = Color.Red) }
             },
             dismissButton = { TextButton({ deleteVideo = null }) { Text("إلغاء", color = accent) } }
         )
@@ -1132,6 +1143,7 @@ private fun groupVideosSmartly(videos: List<Video>): SmartVideoGroups {
             groupedIds += entries.map { it.id }
         }
     val ungrouped = remaining.filter { it.id !in groupedIds }
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
     return SmartVideoGroups(groups, ungrouped)
 }
 
@@ -1231,10 +1243,14 @@ private fun VideoRow(
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val rowOnClick = remember(video.id) { { currentOnClick() } }
     val rowOnLongClick = remember(video.id) { { currentOnLongClick() } }
+    val selectionGreen = Color(0xFF00C853)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(104.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isSelected) selectionGreen.copy(alpha = 0.12f) else Color.Transparent)
+            .then(if (isSelected) Modifier.border(2.dp, selectionGreen, RoundedCornerShape(12.dp)) else Modifier)
             .combinedClickable(onClick = rowOnClick, onLongClick = rowOnLongClick)
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1242,7 +1258,14 @@ private fun VideoRow(
         Box {
             Thumbnail(video, progress, Modifier.size(118.dp, 96.dp), accent)
             if (isSelected) {
-                Icon(Icons.Default.CheckCircle, null, tint = accent, modifier = Modifier.align(Alignment.TopStart).padding(3.dp).size(18.dp))
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp)
+                        .clip(CircleShape).background(selectionGreen)
+                        .border(1.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Check, "تم التحديد", tint = Color.White, modifier = Modifier.size(19.dp))
+                }
             }
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
@@ -1546,3 +1569,15 @@ private fun formatVideoSize(bytes: Long): String =
     } else {
         String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
     }
+
+private fun deleteVideoFromDevice(context: android.content.Context, uri: Uri): Boolean {
+    val removedFromProvider = runCatching {
+        context.contentResolver.delete(uri, null, null) > 0
+    }.getOrDefault(false)
+    if (removedFromProvider) return true
+    return if (uri.scheme == "file") {
+        runCatching { uri.path?.let(::File)?.delete() == true }.getOrDefault(false)
+    } else {
+        false
+    }
+}

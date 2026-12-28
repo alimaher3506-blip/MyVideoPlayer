@@ -251,6 +251,7 @@ fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: 
                     val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
                     if (!audio.isVolumeFixed) runCatching { audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (effect.value * max).roundToInt(), 0) }
                 }
+                PlayerEffect.ExitPlayer -> activity?.finishAndRemoveTask()
                 else -> Unit
             }
         }
@@ -1119,24 +1120,43 @@ private fun ToolCircle(onClick: () -> Unit, active: Boolean = false, size: Int =
 
 @Composable
 private fun SleepTimerButton(s: PlayerUiState.Ready, vm: PlayerViewModel, onClick: () -> Unit) {
+    var nowElapsed by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(s.sleepTimerEndElapsedMs) {
         val endElapsedMs = s.sleepTimerEndElapsedMs
         if (endElapsedMs != null) {
             while (true) {
-                val remainingMs = (endElapsedMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                nowElapsed = android.os.SystemClock.elapsedRealtime()
+                val remainingMs = (endElapsedMs - nowElapsed).coerceAtLeast(0L)
                 if (remainingMs == 0L) break
-                delay(500L)
+                delay(250L)
             }
-            vm.dispatch(PlayerEvent.SleepTimerFinished)
         }
     }
-    ToolCircle(onClick = onClick, active = s.sleepTimerRemainingMs != null) {
+    val remainingMs = s.sleepTimerEndElapsedMs?.let { (it - nowElapsed).coerceAtLeast(0L) }
+    val active = remainingMs != null
+    Box(
+        Modifier.width(if (active) 88.dp else 42.dp).height(42.dp)
+            .clip(RoundedCornerShape(21.dp))
+            .background(if (active) MaterialTheme.colorScheme.primary else Color(0xB31E1E24))
+            .border(BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else Color(0x66FFFFFF)), RoundedCornerShape(21.dp))
+            .noRippleClickable(onClick),
+        contentAlignment = Alignment.Center
+    ) {
         Icon(
             Icons.Default.Timer,
             if (s.sleepTimerRemainingMs == null) "مؤقت النوم" else formatMinuteSecond(s.sleepTimerRemainingMs),
             tint = Color.White,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(20.dp)
         )
+        if (active) {
+            Text(
+                formatMinuteSecond(remainingMs ?: 0L),
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 27.dp)
+            )
+        }
     }
 }
 

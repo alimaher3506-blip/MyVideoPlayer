@@ -52,6 +52,7 @@ sealed interface PlayerEffect {
     data class SetOrientation(val mode: Int) : PlayerEffect
     data class SetWindowBrightness(val value: Float) : PlayerEffect
     data class SetSystemVolume(val value: Float) : PlayerEffect
+    data object ExitPlayer : PlayerEffect
 }
 
 sealed interface PlayerEvent {
@@ -148,9 +149,11 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
             }
             is PlayerEvent.SeekBy -> {
                 controller?.let { player ->
+                    val wasPlaying = player.isPlaying || player.playWhenReady
                     val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
                     val position = (player.currentPosition + event.amountMs).coerceIn(0L, duration)
                     player.seekTo(position)
+                    if (wasPlaying) player.play()
                     _playbackPosition.value = position
                     if (ready()?.controlsVisible == true) showControls()
                 }
@@ -167,14 +170,19 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
             is PlayerEvent.SetVolume -> { val v = event.value.coerceIn(0f, 1f); controller?.volume = 1f; ready()?.let { setState(it.copy(volume = v, muted = false)) }; _effects.tryEmit(PlayerEffect.SetSystemVolume(v)) }
             is PlayerEvent.SetTimeout -> updateNumeric { it.copy(controlsTimeoutMs = event.valueMs) }; is PlayerEvent.SetDoubleTapInterval -> updateNumeric { it.copy(doubleTapSeekMs = event.valueMs) }; is PlayerEvent.SetLongPressSpeed -> updateNumeric { it.copy(longPressSpeedValue = event.value.coerceIn(2f, 3f)) }; is PlayerEvent.SetSeekStep -> updateNumeric { it.copy(seekStepMs = event.valueMs) }; is PlayerEvent.SetNightDimAmount -> updateNumeric { it.copy(nightDimAmount = event.value) }
             is PlayerEvent.SetSleepTimer -> setSleepTimer(event.valueMs)
-            PlayerEvent.SleepTimerFinished -> { setSleepTimer(0L); controller?.pause() }
+            PlayerEvent.SleepTimerFinished -> {
+                sleepTimerRunnable = null
+                controller?.pause()
+                ready()?.let { setState(it.copy(sleepTimerRemainingMs = null, sleepTimerEndElapsedMs = null)) }
+                _effects.tryEmit(PlayerEffect.ExitPlayer)
+            }
             is PlayerEvent.ReplaceMedia -> controller?.let { it.setMediaItem(event.mediaItem, it.currentPosition); it.prepare(); it.play() }; is PlayerEvent.Notify -> feedback(event.message)
             PlayerEvent.MarkLoop -> markLoop(); PlayerEvent.ClearLoop -> ready()?.let { setState(it.copy(loopA = null, loopB = null)) }; PlayerEvent.ToggleMute -> { val s = ready() ?: return; controller?.volume = if (s.muted) 1f else 0f; setState(s.copy(muted = !s.muted)); showControls() }
             PlayerEvent.ToggleRepeat -> { val e = !(ready()?.settings?.repeatEnabled ?: false); updateSetting("repeatEnabled", e) }; PlayerEvent.TogglePip -> _effects.tryEmit(PlayerEffect.RequestPip); PlayerEvent.ToggleBackground -> { backgroundPlaybackRequested = true; _effects.tryEmit(PlayerEffect.MoveToBackground) }; PlayerEvent.ToggleOrientation -> ready()?.let { val mode = (it.orientationMode + 1) % 3; _effects.tryEmit(PlayerEffect.SetOrientation(mode)); setState(it.copy(orientationMode = mode, orientationLocked = mode != 0)) }
             is PlayerEvent.SetEqualizerBand, PlayerEvent.CaptureFrame, PlayerEvent.Cast -> Unit; PlayerEvent.ResetSettings -> viewModelScope.launch(Dispatchers.IO) { useCases.resetSettings() }
         }
     }
-    private fun open(uri: Uri, title: String) { if (uri.toString().isBlank()) { _state.value = PlayerUiState.Empty; return }; currentUri = uri; currentTitle = title; viewModelScope.launch(Dispatchers.IO) { useCases.recordRecentlyWatched(uri.toString()) }; savedStateHandle["player_uri"] = uri.toString(); savedStateHandle["player_title"] = title; cancelAutoHide(); _state.value = PlayerUiState.Loading; viewModelScope.launch { try { withContext(Dispatchers.IO) { val descriptor = getApplication<Application>().contentResolver.openFileDescriptor(uri, "r") ?: error(uri.toString()); descriptor.close() }; settings = useCases.loadSettings(); val playback = useCases.loadResume(uri.toString()).first(); _playbackPosition.value = if (settings.rememberPosition) playback.positionMs else 0L; controller?.release(); controller = ExoPlayer.Builder(getApplication()).build().also { p -> p.addListener(listener); val i = queue.indexOfFirst { it.uri == uri }.coerceAtLeast(0); if (queue.isNotEmpty()) p.setMediaItems(queue.map(::mediaItemForVideo), i, if (settings.rememberPosition) playback.positionMs else 0L) else p.setMediaItem(MediaItem.fromUri(uri), if (settings.rememberPosition) playback.positionMs else 0L); p.playWhenReady = true; p.prepare(); p.playbackParameters = PlaybackParameters(if (settings.rememberSpeed) playback.speed else 1f); p.repeatMode = if (settings.repeatEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }; val audio = getApplication<Application>().getSystemService(AudioManager::class.java); val maxVolume = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0; val initialVolume = if (audio != null && maxVolume > 0) audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume else 0.5f; _state.value = PlayerUiState.Ready(uri, title, true, playback.positionMs, speed = playback.speed, aspectMode = playback.aspectMode, brightness = playback.brightness, volume = initialVolume, settings = settings); showControls(); startPositionUpdates() } catch (e: SecurityException) { _state.value = PlayerUiState.PermissionRequired(true) } catch (e: Exception) { _state.value = PlayerUiState.Error(e.message ?: text(R.string.player_error_playback)) } } }
+    private fun open(uri: Uri, title: String) { if (uri.toString().isBlank()) { _state.value = PlayerUiState.Empty; return }; currentUri = uri; currentTitle = title; viewModelScope.launch(Dispatchers.IO) { useCases.recordRecentlyWatched(uri.toString()) }; savedStateHandle["player_uri"] = uri.toString(); savedStateHandle["player_title"] = title; val preservedSleepEnd = ready()?.sleepTimerEndElapsedMs?.takeIf { it > SystemClock.elapsedRealtime() }; val preservedSleepRemaining = preservedSleepEnd?.let { (it - SystemClock.elapsedRealtime()).coerceAtLeast(0L) }; cancelAutoHide(); _state.value = PlayerUiState.Loading; viewModelScope.launch { try { withContext(Dispatchers.IO) { val descriptor = getApplication<Application>().contentResolver.openFileDescriptor(uri, "r") ?: error(uri.toString()); descriptor.close() }; settings = useCases.loadSettings(); val playback = useCases.loadResume(uri.toString()).first(); _playbackPosition.value = if (settings.rememberPosition) playback.positionMs else 0L; controller?.release(); controller = ExoPlayer.Builder(getApplication()).build().also { p -> p.addListener(listener); val i = queue.indexOfFirst { it.uri == uri }.coerceAtLeast(0); if (queue.isNotEmpty()) p.setMediaItems(queue.map(::mediaItemForVideo), i, if (settings.rememberPosition) playback.positionMs else 0L) else p.setMediaItem(MediaItem.fromUri(uri), if (settings.rememberPosition) playback.positionMs else 0L); p.playWhenReady = true; p.prepare(); p.playbackParameters = PlaybackParameters(if (settings.rememberSpeed) playback.speed else 1f); p.repeatMode = if (settings.repeatEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }; val audio = getApplication<Application>().getSystemService(AudioManager::class.java); val maxVolume = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0; val initialVolume = if (audio != null && maxVolume > 0) audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume else 0.5f; _state.value = PlayerUiState.Ready(uri, title, true, playback.positionMs, speed = playback.speed, aspectMode = playback.aspectMode, brightness = playback.brightness, volume = initialVolume, sleepTimerRemainingMs = preservedSleepRemaining, sleepTimerEndElapsedMs = preservedSleepEnd, settings = settings); showControls(); startPositionUpdates() } catch (e: SecurityException) { _state.value = PlayerUiState.PermissionRequired(true) } catch (e: Exception) { _state.value = PlayerUiState.Error(e.message ?: text(R.string.player_error_playback)) } } }
     private fun syncFromPlayer(p: Player) { val s = ready() ?: return; _playbackPosition.value = p.currentPosition.coerceAtLeast(0L); setState(s.copy(playing = p.isPlaying, durationMs = p.duration.coerceAtLeast(0), speed = p.playbackParameters.speed)); if (p.isPlaying) scheduleAutoHide() }
     private fun seek(v: Long, revealControls: Boolean = true) { val p = controller ?: return; val pos = v.coerceIn(0L, p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE); p.seekTo(pos); _playbackPosition.value = pos; if (revealControls) showControls() }
     private fun setSpeed(v: Float, revealControls: Boolean = true) { val speed = v.coerceIn(.25f, 4f); controller?.playbackParameters = PlaybackParameters(speed); ready()?.let { setState(it.copy(speed = speed)) }; if (revealControls) showControls() }
@@ -190,12 +198,7 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
         }
         val endElapsedMs = SystemClock.elapsedRealtime() + valueMs
         ready()?.let { setState(it.copy(sleepTimerRemainingMs = valueMs, sleepTimerEndElapsedMs = endElapsedMs)) }
-        sleepTimerRunnable = Runnable {
-            controller?.pause()
-            sleepTimerRunnable = null
-            ready()?.let { setState(it.copy(sleepTimerRemainingMs = null, sleepTimerEndElapsedMs = null)) }
-            feedback("تم إيقاف التشغيل بواسطة مؤقت النوم")
-        }
+        sleepTimerRunnable = Runnable { dispatch(PlayerEvent.SleepTimerFinished) }
         handler.postDelayed(sleepTimerRunnable!!, valueMs)
     }
     private fun saveResume(positionMs: Long? = null) { val uri=currentUri ?: return; val s=ready() ?: return; val position = positionMs ?: controller?.currentPosition?.coerceAtLeast(0L) ?: s.positionMs; viewModelScope.launch(Dispatchers.IO) { useCases.saveResume(uri.toString(), SavedPlayback(position, s.speed, s.aspectMode, s.brightness)) } }
