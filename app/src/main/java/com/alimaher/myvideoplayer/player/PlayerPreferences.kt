@@ -45,7 +45,6 @@ data class PlayerSettings(
     val aspectMode: String = "fit",
     val showLiveClock: Boolean = true,
     val showRemainingTime: Boolean = true,
-    val showVideoCardBorders: Boolean = false,
     val toolbarAlignRight: Boolean = true,
     val toolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation",
     val smartGroupingEnabled: Boolean = false,
@@ -84,7 +83,6 @@ class PlayerPreferencesRepository(private val context: Context) {
         val aspect = stringPreferencesKey("aspect_mode")
         val showLiveClock = booleanPreferencesKey("show_live_clock")
         val showRemainingTime = booleanPreferencesKey("show_remaining_time")
-        val showVideoCardBorders = booleanPreferencesKey("show_video_card_borders")
         val toolbarAlignRight = booleanPreferencesKey("toolbar_align_right")
         val toolbarOrderKey = stringPreferencesKey("toolbar_order")
         val smartGrouping = booleanPreferencesKey("smart_grouping_enabled")
@@ -143,7 +141,6 @@ class PlayerPreferencesRepository(private val context: Context) {
             aspectMode = p[K.aspect]?.takeIf { it in setOf("fit", "fill", "zoom") } ?: defaults.aspectMode,
             showLiveClock = p[K.showLiveClock] ?: defaults.showLiveClock,
             showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime,
-            showVideoCardBorders = p[K.showVideoCardBorders] ?: defaults.showVideoCardBorders,
             toolbarAlignRight = p[K.toolbarAlignRight] ?: defaults.toolbarAlignRight,
             toolbarOrder = p[K.toolbarOrderKey]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder,
             smartGroupingEnabled = p[K.smartGrouping] ?: defaults.smartGroupingEnabled,
@@ -182,7 +179,6 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.aspect] = value.aspectMode.takeIf { it in setOf("fit", "fill", "zoom") } ?: "fit"
             p[K.showLiveClock] = value.showLiveClock
             p[K.showRemainingTime] = value.showRemainingTime
-            p[K.showVideoCardBorders] = value.showVideoCardBorders
             p[K.toolbarAlignRight] = value.toolbarAlignRight
             p[K.toolbarOrderKey] = value.toolbarOrder
             p[K.smartGrouping] = value.smartGroupingEnabled
