@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -158,6 +159,9 @@ fun Page9PlayerScreen(
     var showPlayPulse by remember { mutableStateOf(false) }
     var guideDismissed by remember(video.uri) { mutableStateOf(false) }
     var guideRequested by remember(video.uri) { mutableStateOf(false) }
+    var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var hasActiveControlsPanel by remember { mutableStateOf(false) }
+    var hasActivePlayerDialog by remember { mutableStateOf(false) }
     val screenshotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             captureScope.launch {
@@ -279,6 +283,32 @@ fun Page9PlayerScreen(
                 Button({ vm.dispatch(PlayerEvent.Retry) }) { Text("إعادة المحاولة") }
             }
             is PlayerUiState.Ready -> {
+                LaunchedEffect(current.controlsVisible) {
+                    if (current.controlsVisible) lastInteractionTime = System.currentTimeMillis()
+                }
+                LaunchedEffect(
+                    current.controlsVisible,
+                    lastInteractionTime,
+                    current.playing,
+                    current.sheet,
+                    current.locked,
+                    cleanCaptureInProgress,
+                    hasActiveControlsPanel,
+                    hasActivePlayerDialog
+                ) {
+                    if (
+                        current.controlsVisible &&
+                        current.playing &&
+                        current.sheet == null &&
+                        !current.locked &&
+                        !cleanCaptureInProgress &&
+                        !hasActiveControlsPanel &&
+                        !hasActivePlayerDialog
+                    ) {
+                        delay(3000L)
+                        vm.dispatch(PlayerEvent.HideControls)
+                    }
+                }
                 val mediaPlayer = vm.mediaPlayer()
                 AndroidView(
                     factory = { ctx ->
@@ -440,6 +470,7 @@ fun Page9PlayerScreen(
                                     }
                                 },
                                 onTap = {
+                                    lastInteractionTime = System.currentTimeMillis()
                                     if (current.locked) lockedUnlockVisible = true
                                     else vm.dispatch(PlayerEvent.ToggleControls)
                                 }
@@ -519,10 +550,20 @@ fun Page9PlayerScreen(
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
-                        XPlayerControls(current, queue, vm, onBack, onCleanScreenshot, onDeleteSuccess) {
-                            guideRequested = true
-                            guideDismissed = false
-                        }
+                        XPlayerControls(
+                            current,
+                            queue,
+                            vm,
+                            onBack,
+                            onCleanScreenshot,
+                            onDeleteSuccess,
+                            onInteraction = { lastInteractionTime = System.currentTimeMillis() },
+                            onActivePanelChanged = { hasActiveControlsPanel = it },
+                            onShowGuide = {
+                                guideRequested = true
+                                guideDismissed = false
+                            }
+                        )
                     }
                 }
 
@@ -775,6 +816,8 @@ private fun XPlayerControls(
     onBack: () -> Unit,
     onCleanScreenshot: () -> Unit,
     onDeleteSuccess: () -> Unit,
+    onInteraction: () -> Unit,
+    onActivePanelChanged: (Boolean) -> Unit,
     onShowGuide: () -> Unit
 ) {
     var showSpeedDrawer by remember { mutableStateOf(false) }
@@ -792,6 +835,11 @@ private fun XPlayerControls(
         .filter { it in defaultToolbarOrder }
         .distinct()
     val toolbarOrder = configuredToolbarOrder + defaultToolbarOrder.filterNot(configuredToolbarOrder::contains)
+    val latestInteraction = rememberUpdatedState(onInteraction)
+
+    LaunchedEffect(showSpeedDrawer, showSleepDrawer, showPlaylist) {
+        onActivePanelChanged(showSpeedDrawer || showSleepDrawer || showPlaylist)
+    }
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -805,7 +853,8 @@ private fun XPlayerControls(
 
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
-                .padding(top = 28.dp, start = 12.dp, end = 12.dp).height(48.dp),
+                .padding(top = 28.dp, start = 12.dp, end = 12.dp).height(48.dp)
+                .trackPlayerInteraction(latestInteraction),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PlayerIcon(Icons.Default.MoreVert, 28, "المزيد", Modifier.size(42.dp).noRippleClickable { vm.dispatch(PlayerEvent.SetSheet(PlayerSheet.MENU)) })
@@ -832,7 +881,8 @@ private fun XPlayerControls(
 
         Row(
             Modifier.align(if (s.settings.toolbarAlignRight) Alignment.TopEnd else Alignment.TopStart)
-                .padding(top = 80.dp, start = 14.dp, end = 14.dp).height(42.dp),
+                .padding(top = 80.dp, start = 14.dp, end = 14.dp).height(42.dp)
+                .trackPlayerInteraction(latestInteraction),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -864,11 +914,18 @@ private fun XPlayerControls(
             }
         }
 
-        BottomSeekbar(s, vm, Modifier.align(Alignment.BottomCenter).fillMaxWidth().displayCutoutPadding().padding(horizontal = 20.dp).padding(bottom = 84.dp))
+        BottomSeekbar(
+            s,
+            vm,
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().displayCutoutPadding()
+                .padding(horizontal = 20.dp).padding(bottom = 84.dp),
+            latestInteraction
+        )
 
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().displayCutoutPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .trackPlayerInteraction(latestInteraction),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PlayerIcon(
@@ -915,7 +972,8 @@ private fun XPlayerControls(
         ) {
             Column(
                 Modifier.fillMaxHeight().width(300.dp).background(Color(0xD9000000))
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .trackPlayerInteraction(latestInteraction),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(Modifier.fillMaxWidth().clickable { showSpeedDrawer = false }, verticalAlignment = Alignment.CenterVertically) {
@@ -964,7 +1022,8 @@ private fun XPlayerControls(
         ) {
             Column(
                 Modifier.fillMaxHeight().width(300.dp).background(Color(0xD9000000))
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .trackPlayerInteraction(latestInteraction),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(Modifier.fillMaxWidth().clickable { showSleepDrawer = false }, verticalAlignment = Alignment.CenterVertically) {
@@ -1023,12 +1082,21 @@ private fun XPlayerControls(
                 playlist = next
                 vm.dispatch(PlayerEvent.SetQueue(next, s.uri.toString()))
             },
+            interaction = latestInteraction,
             current = s,
             vm = vm
         )
     }
 
-    PlayerSheets(s, queue, vm, onBack, onDeleteSuccess)
+    PlayerSheets(
+        s,
+        queue,
+        vm,
+        onBack,
+        onDeleteSuccess,
+        latestInteraction,
+        onActiveDialogChanged = { hasActivePlayerDialog = it }
+    )
 }
 
 @Composable
@@ -1039,6 +1107,7 @@ private fun PlaylistDrawer(
     onReorderingChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onPlaylistChanged: (List<Video>) -> Unit,
+    interaction: State<() -> Unit>,
     current: PlayerUiState.Ready,
     vm: PlayerViewModel
 ) {
@@ -1055,6 +1124,7 @@ private fun PlaylistDrawer(
                     .background(Color(0xCC121214))
                     .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = { Unit })
                     .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .trackPlayerInteraction(interaction)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("قائمة التشغيل", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -1188,7 +1258,12 @@ private fun RemainingTimeBadge(durationMs: Long, vm: PlayerViewModel, modifier: 
 }
 
 @Composable
-private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier: Modifier = Modifier) {
+private fun BottomSeekbar(
+    s: PlayerUiState.Ready,
+    vm: PlayerViewModel,
+    modifier: Modifier = Modifier,
+    interaction: State<() -> Unit>
+) {
     val position by vm.playbackPosition.collectAsStateWithLifecycle()
     val progress = if (s.durationMs > 0L) (position.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
     var dragging by remember(s.uri) { mutableStateOf(false) }
@@ -1196,7 +1271,7 @@ private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier:
     val visibleProgress = if (dragging) seekValue else progress
     val accent = MaterialTheme.colorScheme.primary
 
-    Row(modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(44.dp).trackPlayerInteraction(interaction), verticalAlignment = Alignment.CenterVertically) {
         Text(formatTime(position), Modifier.width(46.dp), color = Color.White, fontSize = 13.sp, maxLines = 1)
         Box(Modifier.weight(1f).height(44.dp)) {
             Canvas(
@@ -1273,7 +1348,9 @@ private fun PlayerSheets(
     queue: List<Video>,
     vm: PlayerViewModel,
     onBack: () -> Unit,
-    onDeleteSuccess: () -> Unit
+    onDeleteSuccess: () -> Unit,
+    interaction: State<() -> Unit>,
+    onActiveDialogChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val deleteResults = remember { Channel<Boolean>(Channel.BUFFERED) }
@@ -1295,12 +1372,18 @@ private fun PlayerSheets(
     var deleteDialogVisible by remember(s.uri) { mutableStateOf(false) }
     var renameText by remember(s.uri, s.title) { mutableStateOf(s.title) }
     val sheet = s.sheet
+    LaunchedEffect(sheet, renameDialogVisible, deleteDialogVisible) {
+        onActiveDialogChanged(sheet != null || renameDialogVisible || deleteDialogVisible)
+    }
     if (sheet != null) {
         ModalBottomSheet(
             onDismissRequest = { vm.dispatch(PlayerEvent.SetSheet(null)) },
             containerColor = MaterialTheme.colorScheme.surface
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()
+                    .trackPlayerInteraction(interaction)
+            ) {
                 when (sheet) {
                 PlayerSheet.QUEUE -> {
                     Text("قائمة التشغيل", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1342,6 +1425,7 @@ private fun PlayerSheets(
 
     if (renameDialogVisible) {
         AlertDialog(
+            modifier = Modifier.trackPlayerInteraction(interaction),
             onDismissRequest = { renameDialogVisible = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("إعادة تسمية الملف", color = Color.White) },
@@ -1363,6 +1447,7 @@ private fun PlayerSheets(
     }
     if (deleteDialogVisible) {
         AlertDialog(
+            modifier = Modifier.trackPlayerInteraction(interaction),
             onDismissRequest = { deleteDialogVisible = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("حذف الفيديو؟", color = Color.White) },
@@ -1396,6 +1481,18 @@ private fun Modifier.noRippleClickable(onClick: () -> Unit): Modifier =
         indication = null,
         onClick = onClick
     )
+
+private fun Modifier.trackPlayerInteraction(interaction: State<() -> Unit>): Modifier =
+    pointerInput(interaction) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.pressed && (!it.previousPressed || it.position != it.previousPosition) }) {
+                    interaction.value()
+                }
+            }
+        }
+    }
 
 @Suppress("DEPRECATION")
 private fun captureCleanScreenshot(context: Context, textureView: TextureView?): Uri {
