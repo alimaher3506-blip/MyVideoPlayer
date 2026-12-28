@@ -559,6 +559,7 @@ fun Page9PlayerScreen(
                             onDeleteSuccess,
                             onInteraction = { lastInteractionTime = System.currentTimeMillis() },
                             onActivePanelChanged = { hasActiveControlsPanel = it },
+                            onActiveDialogChanged = { hasActivePlayerDialog = it },
                             onShowGuide = {
                                 guideRequested = true
                                 guideDismissed = false
@@ -818,6 +819,7 @@ private fun XPlayerControls(
     onDeleteSuccess: () -> Unit,
     onInteraction: () -> Unit,
     onActivePanelChanged: (Boolean) -> Unit,
+    onActiveDialogChanged: (Boolean) -> Unit,
     onShowGuide: () -> Unit
 ) {
     var showSpeedDrawer by remember { mutableStateOf(false) }
