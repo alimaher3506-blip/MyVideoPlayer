@@ -518,7 +518,7 @@ fun Page9PlayerScreen(
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
-                        XPlayerControls(current, queue, vm, onBack, onCleanScreenshot) {
+                        XPlayerControls(current, queue, vm, onBack, onCleanScreenshot, onDeleteSuccess) {
                             guideRequested = true
                             guideDismissed = false
                         }
@@ -773,6 +773,7 @@ private fun XPlayerControls(
     vm: PlayerViewModel,
     onBack: () -> Unit,
     onCleanScreenshot: () -> Unit,
+    onDeleteSuccess: () -> Unit,
     onShowGuide: () -> Unit
 ) {
     var showSpeedDrawer by remember { mutableStateOf(false) }
