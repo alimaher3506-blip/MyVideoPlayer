@@ -3,6 +3,7 @@ package com.alimaher.myvideoplayer.player
 import android.content.Context
 import android.content.Intent
 import android.content.ContentValues
+import android.content.IntentSender
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.media.AudioManager
@@ -80,12 +81,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.view.LayoutInflater
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.alimaher.myvideoplayer.deleteVideosFromDevice
+import kotlinx.coroutines.channels.Channel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @UnstableApi
 @Composable
-fun Page9PlayerScreen(video: Video, queue: List<Video>, onBack: () -> Unit, vm: PlayerViewModel = viewModel()) {
+fun Page9PlayerScreen(
+    video: Video,
+    queue: List<Video>,
+    onBack: () -> Unit,
+    onDeleteSuccess: () -> Unit,
+    vm: PlayerViewModel = viewModel()
+) {
     val context = LocalContext.current
     val activity = context as? android.app.Activity
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1018,7 +1028,7 @@ private fun XPlayerControls(
         )
     }
 
-    PlayerSheets(s, queue, vm, onBack)
+    PlayerSheets(s, queue, vm, onBack, onDeleteSuccess)
 }
 
 @Composable
@@ -1260,8 +1270,29 @@ private fun BottomSeekbar(s: PlayerUiState.Ready, vm: PlayerViewModel, modifier:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerViewModel, onBack: () -> Unit) {
+private fun PlayerSheets(
+    s: PlayerUiState.Ready,
+    queue: List<Video>,
+    vm: PlayerViewModel,
+    onBack: () -> Unit,
+    onDeleteSuccess: () -> Unit
+) {
     val context = LocalContext.current
+    val deleteResults = remember { Channel<Boolean>(Channel.BUFFERED) }
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val approved = result.resultCode == android.app.Activity.RESULT_OK
+        if (approved) {
+            onDeleteSuccess()
+            android.widget.Toast.makeText(context, "تم حذف الفيديو من الهاتف والتطبيق", android.widget.Toast.LENGTH_LONG).show()
+            onBack()
+        }
+        deleteResults.trySend(approved)
+    }
+    val requestDeleteConfirmation: suspend (IntentSender) -> Boolean = { sender ->
+        deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        deleteResults.receive()
+    }
+    val scope = rememberCoroutineScope()
     var renameDialogVisible by remember(s.uri) { mutableStateOf(false) }
     var deleteDialogVisible by remember(s.uri) { mutableStateOf(false) }
     var renameText by remember(s.uri, s.title) { mutableStateOf(s.title) }
@@ -1340,9 +1371,16 @@ private fun PlayerSheets(s: PlayerUiState.Ready, queue: List<Video>, vm: PlayerV
             text = { Text(s.title, color = Color.White) },
             confirmButton = {
                 TextButton({
-                    val deleted = runCatching { context.contentResolver.delete(s.uri, null, null) }.getOrDefault(0)
                     deleteDialogVisible = false
-                    if (deleted > 0) onBack() else vm.feedbackForUi("تعذر حذف الفيديو")
+                    scope.launch {
+                        val outcome = deleteVideosFromDevice(context, listOf(s.uri), requestDeleteConfirmation)
+                        if (outcome.deleted > 0 && !outcome.confirmationRequested) {
+                            onDeleteSuccess()
+                            vm.feedbackForUi("تم حذف الفيديو من الهاتف والتطبيق")
+                            onBack()
+                        }
+                        if (outcome.failed > 0) vm.feedbackForUi("تعذر حذف الفيديو")
+                    }
                 }) { Text("حذف", color = Color.Red) }
             },
             dismissButton = { TextButton({ deleteDialogVisible = false }) { Text("إلغاء", color = MaterialTheme.colorScheme.primary) } }

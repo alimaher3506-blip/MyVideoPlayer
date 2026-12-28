@@ -1,9 +1,11 @@
 package com.alimaher.myvideoplayer
 
 import android.Manifest
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.MediaExtractor
@@ -17,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -81,6 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.TimeUnit
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -451,7 +455,12 @@ class MainActivity : ComponentActivity() {
                         Page.PLAYER -> {
                             val playerVideo = selected ?: selectedUri?.let { raw -> Uri.parse(raw).let { uri -> Video(-1L, uri.lastPathSegment ?: "Video", uri, 0L, 0L, "", 0L) } }
                             playerVideo?.let {
-                                Page9PlayerScreen(video = it, queue = videos, onBack = { page = Page.HOME })
+                                Page9PlayerScreen(
+                                    video = it,
+                                    queue = videos,
+                                    onBack = { page = Page.HOME },
+                                    onDeleteSuccess = { videos = queryVideos() }
+                                )
                             }
                         }
                     }
@@ -553,6 +562,19 @@ private fun Home(
     var renameText by remember { mutableStateOf("") }
     var deleteVideo by remember { mutableStateOf<Video?>(null) }
     val scope = rememberCoroutineScope()
+    val deleteResults = remember { Channel<Boolean>(Channel.BUFFERED) }
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val approved = result.resultCode == android.app.Activity.RESULT_OK
+        if (approved) {
+            refresh()
+            android.widget.Toast.makeText(context, "تم حذف الفيديو من الهاتف والتطبيق", android.widget.Toast.LENGTH_LONG).show()
+        }
+        deleteResults.trySend(approved)
+    }
+    val requestDeleteConfirmation: suspend (IntentSender) -> Boolean = { sender ->
+        deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        deleteResults.receive()
+    }
 
     val selectionMode = selectedIds.isNotEmpty()
     BackHandler(enabled = selectionMode || openedFolder != null || searchExpanded) {
@@ -977,12 +999,18 @@ private fun Home(
             text = { Text("سيتم حذف ${selectedVideos.size} فيديو نهائيًا.", color = Color.White) },
             confirmButton = {
                 TextButton({
-                    val failed = selectedVideos.count { video -> !deleteVideoFromDevice(context, video.uri) }
                     confirmDeleteSelection = false
                     selectedIds = emptySet()
-                    refresh()
-                    val message = if (failed == 0) "تم حذف الفيديوهات من الهاتف والتطبيق" else "تعذر حذف $failed من الفيديوهات"
-                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                    scope.launch {
+                        val outcome = deleteVideosFromDevice(context, selectedVideos.map { it.uri }, requestDeleteConfirmation)
+                        if (outcome.deleted > 0 && !outcome.confirmationRequested) {
+                            refresh()
+                            android.widget.Toast.makeText(context, "تم حذف الفيديوهات من الهاتف والتطبيق", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        if (outcome.failed > 0) {
+                            android.widget.Toast.makeText(context, "تعذر حذف ${outcome.failed} من الفيديوهات", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }) { Text("حذف", color = Color.Red) }
             },
             dismissButton = { TextButton({ confirmDeleteSelection = false }) { Text("إلغاء", color = accent) } }
@@ -1015,14 +1043,17 @@ private fun Home(
             text = { Text(video.name, color = Color.White) },
             confirmButton = {
                 TextButton({
-                    val deleted = deleteVideoFromDevice(context, video.uri)
-                    refresh()
                     deleteVideo = null
-                    android.widget.Toast.makeText(
-                        context,
-                        if (deleted) "تم حذف الفيديو من الهاتف والتطبيق" else "تعذر حذف الفيديو؛ تحقق من صلاحية الوصول للملف",
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
+                    scope.launch {
+                        val outcome = deleteVideosFromDevice(context, listOf(video.uri), requestDeleteConfirmation)
+                        if (outcome.deleted > 0 && !outcome.confirmationRequested) {
+                            refresh()
+                            android.widget.Toast.makeText(context, "تم حذف الفيديو من الهاتف والتطبيق", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        if (outcome.failed > 0) {
+                            android.widget.Toast.makeText(context, "تعذر حذف الفيديو؛ تحقق من صلاحية الوصول للملف", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }) { Text("حذف", color = Color.Red) }
             },
             dismissButton = { TextButton({ deleteVideo = null }) { Text("إلغاء", color = accent) } }
@@ -1570,14 +1601,80 @@ private fun formatVideoSize(bytes: Long): String =
         String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
     }
 
-private fun deleteVideoFromDevice(context: android.content.Context, uri: Uri): Boolean {
-    val removedFromProvider = runCatching {
-        context.contentResolver.delete(uri, null, null) > 0
-    }.getOrDefault(false)
-    if (removedFromProvider) return true
-    return if (uri.scheme == "file") {
-        runCatching { uri.path?.let(::File)?.delete() == true }.getOrDefault(false)
-    } else {
-        false
+internal data class VideoDeletionSummary(
+    val deleted: Int,
+    val failed: Int,
+    val confirmationRequested: Boolean
+)
+
+internal suspend fun deleteVideosFromDevice(
+    context: android.content.Context,
+    uris: List<Uri>,
+    requestConfirmation: suspend (IntentSender) -> Boolean
+): VideoDeletionSummary {
+    if (uris.isEmpty()) return VideoDeletionSummary(0, 0, false)
+    val resolver = context.contentResolver
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        return try {
+            val sender = MediaStore.createDeleteRequest(resolver, uris).intentSender
+            if (requestConfirmation(sender)) VideoDeletionSummary(uris.size, 0, true)
+            else VideoDeletionSummary(0, uris.size, true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e("MainActivity", "Unable to request video deletion", error)
+            VideoDeletionSummary(0, uris.size, false)
+        }
+    }
+
+    var deleted = 0
+    var failed = 0
+    var confirmationRequested = false
+    for (uri in uris) {
+        try {
+            val removed = resolver.delete(uri, null, null)
+            if (removed > 0) {
+                deleted++
+                continue
+            }
+        } catch (recoverable: RecoverableSecurityException) {
+            confirmationRequested = true
+            if (requestConfirmation(recoverable.userAction.actionIntent.intentSender)) deleted++ else failed++
+            continue
+        } catch (error: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Log.e("MainActivity", "Unable to delete video $uri", error)
+                failed++
+                continue
+            }
+            Log.w("MainActivity", "Provider deletion failed; trying legacy file deletion for $uri", error)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            failed++
+            continue
+        }
+        val path = legacyVideoPath(context, uri)
+        val fileDeleted = try {
+            path?.let(::File)?.delete() == true
+        } catch (error: Exception) {
+            Log.e("MainActivity", "Unable to delete legacy video file $uri", error)
+            false
+        }
+        if (fileDeleted) deleted++ else failed++
+    }
+    return VideoDeletionSummary(deleted, failed, confirmationRequested)
+}
+
+@Suppress("DEPRECATION")
+private fun legacyVideoPath(context: android.content.Context, uri: Uri): String? {
+    if (uri.scheme == "file") return uri.path
+    return try {
+        context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)) else null
+        }
+    } catch (error: Exception) {
+        Log.w("MainActivity", "Unable to resolve legacy video path for $uri", error)
+        null
     }
 }
