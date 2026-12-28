@@ -632,7 +632,9 @@ private fun Home(
         topBar = {
             if (selectionMode) {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = surface.copy(alpha = 0.72f)),
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    expandedHeight = 46.dp,
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.28f)),
                     title = {
                         Box(
                             Modifier.size(28.dp).background(accent, CircleShape),
@@ -688,7 +690,9 @@ private fun Home(
                 )
             } else {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = surface.copy(alpha = 0.72f)),
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    expandedHeight = 46.dp,
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.28f)),
                     title = {
                         if (openedFolder != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -765,10 +769,10 @@ private fun Home(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = surface.copy(alpha = 0.72f), contentColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.height(64.dp)) {
-                NavigationBarItem(tab == HomeTab.VIDEOS, { tab = HomeTab.VIDEOS; openedFolder = null }, icon = { Icon(Icons.Default.VideoLibrary, null, Modifier.size(21.dp)) }, label = { Text("الفيديوهات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
-                NavigationBarItem(tab == HomeTab.FOLDERS, { tab = HomeTab.FOLDERS; openedFolder = null }, icon = { Icon(Icons.Default.Folder, null, Modifier.size(21.dp)) }, label = { Text("المجلدات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
-                NavigationBarItem(tab == HomeTab.HISTORY, { tab = HomeTab.HISTORY; openedFolder = null }, icon = { Icon(Icons.Default.History, null, Modifier.size(21.dp)) }, label = { Text("السجل", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
+            NavigationBar(containerColor = Color.Black.copy(alpha = 0.28f), contentColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.height(54.dp)) {
+                NavigationBarItem(tab == HomeTab.VIDEOS, { tab = HomeTab.VIDEOS; openedFolder = null }, modifier = Modifier.padding(vertical = 4.dp), icon = { Icon(Icons.Default.VideoLibrary, null, Modifier.size(21.dp)) }, label = { Text("الفيديوهات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
+                NavigationBarItem(tab == HomeTab.FOLDERS, { tab = HomeTab.FOLDERS; openedFolder = null }, modifier = Modifier.padding(vertical = 4.dp), icon = { Icon(Icons.Default.Folder, null, Modifier.size(21.dp)) }, label = { Text("المجلدات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
+                NavigationBarItem(tab == HomeTab.HISTORY, { tab = HomeTab.HISTORY; openedFolder = null }, modifier = Modifier.padding(vertical = 4.dp), icon = { Icon(Icons.Default.History, null, Modifier.size(21.dp)) }, label = { Text("السجل", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
             }
         }
     ) { pad ->
@@ -1096,11 +1100,13 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
         Row(
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .background(Color(0xD94A4B50), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
+                .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
+                .border(BorderStroke(0.75.dp, Color.Black.copy(alpha = 0.88f)), RoundedCornerShape(4.dp))
+                .padding(horizontal = 5.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("${format(video.duration)} ▶", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(10.dp), tint = Color.White)
+            Text(format(video.duration), color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
