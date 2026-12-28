@@ -45,6 +45,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -794,18 +795,16 @@ private fun XPlayerControls(
 
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
-                .height(58.dp).clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(140.dp)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
-                .height(78.dp).clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
         )
 
         Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
                 .padding(top = 28.dp, start = 12.dp, end = 12.dp).height(48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1145,32 +1144,26 @@ private fun SleepTimerButton(s: PlayerUiState.Ready, vm: PlayerViewModel, onClic
     }
     val remainingMs = s.sleepTimerEndElapsedMs?.let { (it - nowElapsed).coerceAtLeast(0L) }
     val active = remainingMs != null
-    Surface(
-        modifier = Modifier.height(42.dp).noRippleClickable(onClick),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+    if (active) {
+        Box(
+            Modifier.clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .noRippleClickable(onClick),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Default.Timer,
-                if (s.sleepTimerRemainingMs == null) "مؤقت النوم" else formatMinuteSecond(s.sleepTimerRemainingMs),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(16.dp)
+            Text(
+                formatMinuteSecond(remainingMs ?: 0L),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
             )
-            if (active) {
-                Text(
-                    formatMinuteSecond(remainingMs ?: 0L),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+        }
+    } else {
+        ToolCircle(onClick = onClick) {
+            Icon(Icons.Default.Timer, "مؤقت النوم", tint = Color.White, modifier = Modifier.size(21.dp))
         }
     }
 }
