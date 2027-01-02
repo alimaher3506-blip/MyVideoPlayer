@@ -18,6 +18,7 @@ import com.alimaher.myvideoplayer.Video
 import com.alimaher.myvideoplayer.R
 import com.alimaher.myvideoplayer.player.service.PlayerPlaybackService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -73,6 +74,9 @@ sealed interface PlayerEvent {
 @UnstableApi
 class PlayerViewModel(application: Application, private val savedStateHandle: SavedStateHandle) : AndroidViewModel(application) {
     private val useCases = PlayerUseCases(application)
+    private val playerPreferences = PlayerPreferencesRepository(application)
+    val playerUiStyle: Flow<Int> = playerPreferences.playerUiStyle
+    val hasChosenPlayerStyle: Flow<Boolean> = playerPreferences.hasChosenPlayerStyle
     private val _state = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
     val state = _state.asStateFlow()
     private val _playbackPosition = MutableStateFlow(0L)
@@ -187,6 +191,15 @@ class PlayerViewModel(application: Application, private val savedStateHandle: Sa
     private fun seek(v: Long, revealControls: Boolean = true) { val p = controller ?: return; val pos = v.coerceIn(0L, p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE); p.seekTo(pos); _playbackPosition.value = pos; if (revealControls) showControls() }
     private fun setSpeed(v: Float, revealControls: Boolean = true) { val speed = v.coerceIn(.25f, 4f); controller?.playbackParameters = PlaybackParameters(speed); ready()?.let { setState(it.copy(speed = speed)) }; if (revealControls) showControls() }
     private fun markLoop() { val s = ready() ?: return; val position = _playbackPosition.value; if (s.loopA == null) setState(s.copy(loopA = position)) else if (s.loopB == null) setState(s.copy(loopB = position)) else setState(s.copy(loopA = null, loopB = null)); showControls() }
+    fun setPlayerUiStyle(style: Int) {
+        val normalized = style.coerceIn(0, 1)
+        ready()?.let { setState(it.copy(settings = it.settings.copy(playerUiStyle = normalized))) }
+        viewModelScope.launch(Dispatchers.IO) { playerPreferences.setPlayerUiStyle(normalized) }
+    }
+    fun markPlayerStyleChosen() {
+        ready()?.let { setState(it.copy(settings = it.settings.copy(hasChosenPlayerStyle = true))) }
+        viewModelScope.launch(Dispatchers.IO) { playerPreferences.markPlayerStyleChosen() }
+    }
     private fun updateSetting(name: String, value: Boolean) { viewModelScope.launch(Dispatchers.IO) { val c = useCases.loadSettings(); useCases.updateSettings({ s -> when(name) { "autoHideControls" -> s.copy(autoHideControls=value); "doubleTapSeek" -> s.copy(doubleTapSeek=value); "pinchScreenshotGesture" -> s.copy(pinchScreenshotGesture=value); "edgeVolumeGesture" -> s.copy(edgeVolumeGesture=value); "edgeBrightnessGesture" -> s.copy(edgeBrightnessGesture=value); "longPressSpeed" -> s.copy(longPressSpeed=value); "backgroundPlaybackEnabled" -> s.copy(backgroundPlaybackEnabled=value); "repeatEnabled" -> s.copy(repeatEnabled=value); "hasSeenPlayerGuide" -> s.copy(hasSeenPlayerGuide=value); else -> s } }, c) } }
     private fun updateNumeric(change: (PlayerSettings) -> PlayerSettings) { viewModelScope.launch(Dispatchers.IO) { val c = useCases.loadSettings(); useCases.updateSettings(change, c) } }
     private fun setSleepTimer(valueMs: Long) {

@@ -1505,6 +1505,27 @@ private fun Settings(
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SettingsSectionHeader(Icons.Default.PlayCircleFilled, "التشغيل", accent)
+                        Spacer(Modifier.height(2.dp))
+                        Text("تصميم واجهة المشغل", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PlayerStyleCard(
+                                selected = settings.playerUiStyle == 1,
+                                icon = Icons.Default.AutoAwesome,
+                                title = "المشغل الزجاجي",
+                                subtitle = "واجهة عصرية متوهجة",
+                                accent = accent,
+                                modifier = Modifier.weight(1f)
+                            ) { update { s -> s.copy(playerUiStyle = 1, hasChosenPlayerStyle = true) } }
+                            PlayerStyleCard(
+                                selected = settings.playerUiStyle == 0,
+                                icon = Icons.Default.PlayCircleOutline,
+                                title = "المشغل الكلاسيكي",
+                                subtitle = "الواجهة الأصلية المعتادة",
+                                accent = accent,
+                                modifier = Modifier.weight(1f)
+                            ) { update { s -> s.copy(playerUiStyle = 0, hasChosenPlayerStyle = true) } }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         SettingSwitch("استكمال التشغيل تلقائياً", settings.rememberPosition) { update { s -> s.copy(rememberPosition = it) } }
                         SettingSwitch("تذكر سرعة التشغيل", settings.rememberSpeed) { update { s -> s.copy(rememberSpeed = it) } }
                         SettingSwitch("تذكر مستوى السطوع", settings.rememberBrightness) { update { s -> s.copy(rememberBrightness = it) } }
@@ -1587,6 +1608,56 @@ private fun SettingsSectionHeader(icon: ImageVector, title: String, accent: Colo
         Icon(icon, null, tint = accent, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(10.dp))
         Text(title, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PlayerStyleCard(
+    selected: Boolean,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                BorderStroke(
+                    if (selected) 1.5.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.18f)
+                ),
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(26.dp)
+        )
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            subtitle,
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
