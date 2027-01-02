@@ -564,7 +564,7 @@ private fun Home(
     var propertyVideos by remember { mutableStateOf<List<Video>?>(null) }
     var confirmDeleteSelection by remember { mutableStateOf(false) }
     var smartGroupingNotice by remember { mutableStateOf<Boolean?>(null) }
-    var collapsedSmartGroups by remember { mutableStateOf(setOf<String>()) }
+    var openedGroupKey by remember { mutableStateOf<String?>(null) }
     var showSelectionMenu by remember { mutableStateOf(false) }
     var renameVideo by remember { mutableStateOf<Video?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -585,9 +585,10 @@ private fun Home(
     }
 
     val selectionMode = selectedIds.isNotEmpty()
-    BackHandler(enabled = selectionMode || openedFolder != null || searchExpanded) {
+    BackHandler(enabled = selectionMode || openedFolder != null || searchExpanded || openedGroupKey != null) {
         when {
             selectionMode -> selectedIds = emptySet()
+            openedGroupKey != null -> openedGroupKey = null
             openedFolder != null -> openedFolder = null
             searchExpanded -> { searchExpanded = false; query = "" }
         }
@@ -611,12 +612,16 @@ private fun Home(
         }
     }
 
-    val smartVideoGroups = remember(visible) {
-        runCatching { groupVideosSmartly(visible) }.getOrElse { error ->
-            Log.w("MainActivity", "Smart grouping failed; using ungrouped videos", error)
-            SmartVideoGroups(emptyList(), visible)
+    val smartGroups: List<SmartGroup> = remember(visible, watchedUris) {
+        runCatching { SmartSeriesGrouper.groupVideos(visible, watchedUris) }.getOrElse { error ->
+            Log.w("MainActivity", "Smart grouping failed; showing flat videos", error)
+            emptyList()
         }
     }
+    val openedGroup = remember(smartGroups, openedGroupKey) {
+        openedGroupKey?.let { key -> smartGroups.firstOrNull { it.key == key } }
+    }
+    val libraryVideos = openedGroup?.episodes ?: visible
     LaunchedEffect(smartGroupingNotice) {
         if (smartGroupingNotice != null) {
             delay(2200)
@@ -702,7 +707,22 @@ private fun Home(
                     expandedHeight = 46.dp,
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.28f)),
                     title = {
-                        if (openedFolder != null) {
+                        val group = openedGroup
+                        if (group != null) {
+                            Row(
+                                Modifier.fillMaxWidth().clip(CircleShape).clickable { openedGroupKey = null }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "← ${group.title}",
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else if (openedFolder != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton({ openedFolder = null }) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) }
                                 Text(openedFolder!!, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -770,8 +790,8 @@ private fun Home(
                             smartGroupingNotice = enableSmartGrouping
                             if (enableSmartGrouping) {
                                 val orderedUris = runCatching {
-                                    val grouped = groupVideosSmartly(videos)
-                                    (grouped.groups.flatMap { it.videos } + grouped.ungrouped)
+                                    SmartSeriesGrouper.groupVideos(videos, watchedUris)
+                                        .flatMap { it.episodes }
                                         .map { it.uri.toString() }
                                         .distinct()
                                 }.getOrDefault(emptyList())
@@ -781,7 +801,7 @@ private fun Home(
                             }
                         }) {
                             BrickPyramidIcon(
-                                tint = if (smartGroupingEnabled) accent else Color.White,
+                                tint = if (smartGroupingEnabled) MaterialTheme.colorScheme.primary else Color.White,
                                 label = "التنظيم الذكي"
                             )
                         }
@@ -889,70 +909,12 @@ private fun Home(
                 items(folders, key = { "folder_${it.first}" }, contentType = { "folder_row" }) { (folder, items) ->
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
-            } else if (smartGroupingEnabled && tab == HomeTab.VIDEOS && openedFolder == null) {
-                smartVideoGroups.groups.forEach { group ->
-                    item(key = "smart_group_${group.key}", contentType = "smart_group") {
-                        SmartGroupHeader(group.title, group.videos.size, group.key !in collapsedSmartGroups, accent, surface) {
-                            collapsedSmartGroups = if (group.key in collapsedSmartGroups) collapsedSmartGroups - group.key else collapsedSmartGroups + group.key
-                        }
-                    }
-                    if (group.key !in collapsedSmartGroups) {
-                        items(group.videos, key = { "${group.key}_${it.id}" }, contentType = { "video_row" }) { vid ->
-                            SmartVideoRow(
-                                vid, resumePositions, accent,
-                                selectedIds.contains(vid.id), selectionMode,
-                                onOpen = open,
-                                onToggleSelection = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
-                                onLongSelect = { item -> haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + item.id },
-                                onInfo = { propertyVideos = listOf(it) },
-                                onExtract = { item ->
-                                    scope.launch {
-                                        extractAudioToNovaMusic(context, item.uri, item.name)
-                                            .onSuccess { android.widget.Toast.makeText(context, "تم حفظ ملف MP3 في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
-                                            .onFailure { android.widget.Toast.makeText(context, "تعذر تحويل الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-                                    }
-                                },
-                                onAddToPlaylist = { item ->
-                                    scope.launch {
-                                        val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + item.uri.toString()).distinct()
-                                        useCases.saveHomePreferences(entries.joinToString("\n"))
-                                    }
-                                    android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
-                                },
-                                onRename = { renameVideo = it; renameText = it.name },
-                                onDelete = { deleteVideo = it }
-                            )
-                        }
-                    }
-                }
-                items(smartVideoGroups.ungrouped, key = { "single_${it.id}" }, contentType = { "video_row" }) { vid ->
-                    SmartVideoRow(
-                        vid, resumePositions, accent,
-                        selectedIds.contains(vid.id), selectionMode,
-                        onOpen = open,
-                        onToggleSelection = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
-                        onLongSelect = { item -> haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + item.id },
-                        onInfo = { propertyVideos = listOf(it) },
-                        onExtract = { item ->
-                            scope.launch {
-                                extractAudioToNovaMusic(context, item.uri, item.name)
-                                    .onSuccess { android.widget.Toast.makeText(context, "تم حفظ ملف MP3 في Music/NovaPlayer", android.widget.Toast.LENGTH_LONG).show() }
-                                    .onFailure { android.widget.Toast.makeText(context, "تعذر تحويل الصوت: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-                            }
-                        },
-                        onAddToPlaylist = { item ->
-                            scope.launch {
-                                val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + item.uri.toString()).distinct()
-                                useCases.saveHomePreferences(entries.joinToString("\n"))
-                            }
-                            android.widget.Toast.makeText(context, "تمت إضافة الفيديو إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
-                        },
-                        onRename = { renameVideo = it; renameText = it.name },
-                        onDelete = { deleteVideo = it }
-                    )
+            } else if (smartGroupingEnabled && tab == HomeTab.VIDEOS && openedFolder == null && openedGroup == null) {
+                items(smartGroups, key = { "smart_group_${it.key}" }, contentType = { "smart_group" }) { group ->
+                    SmartGroupRow(group, resumePositions, accent, surface) { openedGroupKey = group.key }
                 }
             } else {
-                items(visible, key = { it.id }, contentType = { "video_row" }) { vid ->
+                items(libraryVideos, key = { it.id }, contentType = { "video_row" }) { vid ->
                     VideoRow(vid, resumePositions, accent, selectedIds.contains(vid.id),
                         onClick = { if (selectionMode) selectedIds = if (vid.id in selectedIds) selectedIds - vid.id else selectedIds + vid.id else open(vid) },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); selectedIds = selectedIds + vid.id },
@@ -1181,111 +1143,45 @@ private fun BrickPyramidIcon(tint: Color, label: String) {
     }
 }
 
-private data class SmartVideoGroup(val key: String, val title: String, val videos: List<Video>)
-private data class SmartVideoGroups(val groups: List<SmartVideoGroup>, val ungrouped: List<Video>)
-
-private fun groupVideosSmartly(videos: List<Video>): SmartVideoGroups {
-    val screenRecordings = videos.filter { video ->
-        val source = "${video.name} ${video.folder}".lowercase(Locale.ROOT)
-        listOf("screen", "record", "capture", "screenshot", "xrecorder", "mobizen", "تسجيل").any { keyword -> source.contains(keyword) } ||
-            Regex("(?<![\\p{L}\\p{N}])az(?![\\p{L}\\p{N})", RegexOption.IGNORE_CASE).containsMatchIn(source)
-    }
-    val remaining = videos.filterNot { it in screenRecordings }
-    val series = remaining.groupBy { normalizeSeriesKey(it.name) }
-    val groups = mutableListOf<SmartVideoGroup>()
-    if (screenRecordings.isNotEmpty()) {
-        groups += SmartVideoGroup(
-            key = "screen-recordings",
-            title = "تسجيلات الشاشة",
-            videos = screenRecordings.sortedWith(compareBy<Video> { extractEpisodeNumber(it.name) ?: Int.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
-        )
-    }
-    val groupedIds = mutableSetOf<Long>()
-    series.filter { (key, entries) -> key.isNotBlank() && entries.size >= 2 }
-        .toSortedMap()
-        .forEach { (key, entries) ->
-            groups += SmartVideoGroup(
-                key = "series:$key",
-                title = key,
-                videos = entries.sortedWith(compareBy<Video> { extractEpisodeNumber(it.name) ?: Int.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
-            )
-            groupedIds += entries.map { it.id }
-        }
-    val ungrouped = remaining.filter { it.id !in groupedIds }
-        .sortedBy { it.name.lowercase(Locale.ROOT) }
-    return SmartVideoGroups(groups, ungrouped)
-}
-
-private fun normalizeSeriesKey(title: String): String {
-    var normalized = title.substringBeforeLast('.', title)
-        .replace(Regex("\\[[^]]*]"), " ")
-        .replace(Regex("\\([^)]*\\)"), " ")
-    normalized = normalized.replace(Regex("(?i)\\b(?:1080|720|480)p\\b|\\b(?:x264|x265|web[- ]?dl|bluray)\\b"), " ")
-    listOf(
-        Regex("(?i)\\bS\\d{1,2}\\s*E\\d{1,3}\\b"),
-        Regex("(?i)\\b(?:EP|E)\\s*0*\\d{1,3}\\b"),
-        Regex("(?i)\\bEpisode\\s*0*\\d{1,3}\\b"),
-        Regex("الحلقة\\s*0*\\d{1,3}", RegexOption.IGNORE_CASE),
-        Regex("حلقة\\s*0*\\d{1,3}", RegexOption.IGNORE_CASE),
-        Regex("موسم\\s*0*\\d{1,3}", RegexOption.IGNORE_CASE),
-        Regex("[-_ ]+\\d{1,3}\\s*$")
-    ).forEach { normalized = it.replace(normalized, " ") }
-    return normalized.replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-        .trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
-}
-
-private fun extractEpisodeNumber(title: String): Int? {
-    val patterns = listOf(
-        Regex("(?i)\\bS\\d{1,2}\\s*E(\\d{1,3})\\b"),
-        Regex("(?i)\\b(?:EP|E)\\s*0*(\\d{1,3})\\b"),
-        Regex("(?i)\\bEpisode\\s*0*(\\d{1,3})\\b"),
-        Regex("الحلقة\\s*0*(\\d{1,3})", RegexOption.IGNORE_CASE),
-        Regex("حلقة\\s*0*(\\d{1,3})", RegexOption.IGNORE_CASE),
-        Regex("[-_ ]+0*(\\d{1,3})\\s*$")
-    )
-    return patterns.firstNotNullOfOrNull { pattern -> pattern.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull() }
-}
-
 @Composable
-private fun SmartGroupHeader(title: String, count: Int, expanded: Boolean, accent: Color, surface: Color, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(surface.copy(alpha = 0.9f))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(22.dp))
-        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 9.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("$count", color = Color.LightGray, fontSize = 12.sp)
-        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Color.White, modifier = Modifier.padding(start = 6.dp))
-    }
-}
-
-@Composable
-private fun SmartVideoRow(
-    video: Video,
+private fun SmartGroupRow(
+    group: SmartGroup,
     resumePositions: Map<String, Long>,
     accent: Color,
-    isSelected: Boolean,
-    selectionMode: Boolean,
-    onOpen: (Video) -> Unit,
-    onToggleSelection: (Video) -> Unit,
-    onLongSelect: (Video) -> Unit,
-    onInfo: (Video) -> Unit,
-    onExtract: (Video) -> Unit,
-    onAddToPlaylist: (Video) -> Unit,
-    onRename: (Video) -> Unit,
-    onDelete: (Video) -> Unit
+    surface: Color,
+    onClick: () -> Unit
 ) {
-    VideoRow(
-        video, resumePositions, accent, isSelected,
-        onClick = { if (selectionMode) onToggleSelection(video) else onOpen(video) },
-        onLongClick = { onLongSelect(video) },
-        onInfo = { onInfo(video) },
-        onExtract = { onExtract(video) },
-        onAddToPlaylist = { onAddToPlaylist(video) },
-        onRename = { onRename(video) },
-        onDelete = { onDelete(video) }
-    )
+    val cover = group.coverVideo
+    val progress = remember(cover.id, cover.duration, resumePositions) {
+        if (cover.duration > 0) ((resumePositions[cover.uri.toString()] ?: 0L).toFloat() / cover.duration).coerceIn(0f, 1f) else 0f
+    }
+    Row(
+        Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(10.dp))
+            .background(surface.copy(alpha = 0.9f)).clickable(onClick = onClick).padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            Thumbnail(cover, progress, Modifier.width(104.dp).height(64.dp), accent, videoThumbnailShape)
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text("${group.episodes.size} حلقات", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+        Text(
+            group.title,
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp).weight(1f)
+        )
+        Icon(Icons.Default.KeyboardArrowLeft, "فتح المجموعة", tint = Color.White, modifier = Modifier.padding(end = 6.dp).size(24.dp))
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
