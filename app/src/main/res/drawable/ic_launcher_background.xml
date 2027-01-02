@@ -1,4 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#1C0F04" />
-</shape>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Lit orange plate: highlight at the top left falls off to a deep brand orange, using the
+         same stops, centre and radius as the Nova brand plate. -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="32"
+                android:centerY="26"
+                android:gradientRadius="104">
+                <item
+                    android:color="#FFFFB25A"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFF8C00"
+                    android:offset="0.42" />
+                <item
+                    android:color="#FFE65C00"
+                    android:offset="0.78" />
+                <item
+                    android:color="#FFA83700"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

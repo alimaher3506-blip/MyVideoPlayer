@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shadow
@@ -346,9 +347,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
-        window.statusBarColor = android.graphics.Color.BLACK
-        window.navigationBarColor = android.graphics.Color.BLACK
+        // Brand gradient, never a dark window: the launch window, the compose splash and the home
+        // gradient are one continuous colour field.
+        window.setBackgroundDrawable(
+            android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                NovaBrandSplashGradient.map { it.toArgb() }.toIntArray()
+            )
+        )
+        applyLaunchSystemBars(onSplash = true)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -361,6 +368,12 @@ class MainActivity : ComponentActivity() {
         }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContent { NovaPlayerApp() }
+    }
+
+    /** Brand orange while the splash owns the screen, black chrome afterwards. */
+    private fun applyLaunchSystemBars(onSplash: Boolean) {
+        window.statusBarColor = if (onSplash) NovaBrandSplashGradient.first().toArgb() else android.graphics.Color.BLACK
+        window.navigationBarColor = if (onSplash) NovaBrandSplashGradient.last().toArgb() else android.graphics.Color.BLACK
     }
 
     private fun queryVideos(): List<Video> = runCatching {
@@ -402,7 +415,7 @@ class MainActivity : ComponentActivity() {
         var videos by remember { mutableStateOf(emptyList<Video>()) }
         var page by rememberSaveable { mutableStateOf(Page.HOME) }
         var selectedUri by rememberSaveable { mutableStateOf<String?>(null) }
-        var splashVisible by rememberSaveable { mutableStateOf(true) }
+        var splashFinished by rememberSaveable { mutableStateOf(false) }
         var previewThemeId by remember { mutableStateOf<Int?>(null) }
         val selected = videos.firstOrNull { it.uri.toString() == selectedUri }
         val context = LocalContext.current
@@ -413,9 +426,8 @@ class MainActivity : ComponentActivity() {
         val theme by useCases.observeTheme().collectAsState(initial = 1)
         val themeSpec = appThemeSpecs.firstOrNull { it.id == theme } ?: appThemeSpecs[1]
         val watchedUris by useCases.observeRecentlyWatched().collectAsState(initial = emptyList())
-        LaunchedEffect(Unit) {
-            delay(1350)
-            splashVisible = false
+        LaunchedEffect(splashFinished) {
+            applyLaunchSystemBars(onSplash = !splashFinished)
         }
         LaunchedEffect(page, activity) {
             if (page != Page.PLAYER) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -511,25 +523,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     AnimatedVisibility(
-                        visible = splashVisible,
-                        exit = fadeOut(tween(300)),
+                        visible = !splashFinished,
+                        exit = fadeOut(tween(260)),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(themeSpec.gradient)), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Box(
-                                    Modifier
-                                        .size(84.dp)
-                                        .clip(RoundedCornerShape(26.dp))
-                                        .background(Brush.linearGradient(listOf(Color(0xFFFF9800), Color(0xFFEF6C00))))
-                                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)), RoundedCornerShape(26.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, "Nova Player", tint = Color.White, modifier = Modifier.size(64.dp))
-                                }
-                                Text("Nova Player", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        SplashScreen(
+                            themeGradient = themeSpec.gradient,
+                            onFinished = { splashFinished = true },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }

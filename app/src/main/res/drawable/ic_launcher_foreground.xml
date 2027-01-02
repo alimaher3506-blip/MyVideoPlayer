@@ -1,12 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M31,13H77A18,18 0,0 1,95 31V77A18,18 0,0 1,77 95H31A18,18 0,0 1,13 77V31A18,18 0,0 1,31 13Z">
-        <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="13" android:endX="54" android:endY="95">
-                <item android:color="#FF8F00" android:offset="0" />
-                <item android:color="#EF6C00" android:offset="1" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Play chip with 6.5 corner curvature on every vertex, lifted 5 units off the plate. -->
+    <group android:translateY="5">
+        <path
+            android:fillColor="#5C4A1500"
+            android:pathData="M49.8,36.78 A6.5,6.5 0 0 0 40,42.38 L40,65.62 A6.5,6.5 0 0 0 49.8,71.22 L69.51,59.6 A6.5,6.5 0 0 0 69.51,48.4 Z" />
+    </group>
+
+    <!-- Extruded side: the shadowed bottom edge that makes the chip read as solid. -->
+    <group android:translateY="3.5">
+        <path android:pathData="M49.8,36.78 A6.5,6.5 0 0 0 40,42.38 L40,65.62 A6.5,6.5 0 0 0 49.8,71.22 L69.51,59.6 A6.5,6.5 0 0 0 69.51,48.4 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="0"
+                    android:startY="31"
+                    android:endX="0"
+                    android:endY="80">
+                    <item
+                        android:color="#FFE65C00"
+                        android:offset="0" />
+                    <item
+                        android:color="#FFC24900"
+                        android:offset="0.55" />
+                    <item
+                        android:color="#FFA83700"
+                        android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Face, lit from the top left. -->
+    <path android:pathData="M49.8,36.78 A6.5,6.5 0 0 0 40,42.38 L40,65.62 A6.5,6.5 0 0 0 49.8,71.22 L69.51,59.6 A6.5,6.5 0 0 0 69.51,48.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="31"
+                android:endX="0"
+                android:endY="77">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFF2E0"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFFFD2A4"
+                    android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M44,34L44,74L76,54Z" />
+
+    <!-- Rim light along the lit edge. -->
+    <path
+        android:pathData="M49.8,36.78 A6.5,6.5 0 0 0 40,42.38 L40,65.62 A6.5,6.5 0 0 0 49.8,71.22 L69.51,59.6 A6.5,6.5 0 0 0 69.51,48.4 Z"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="40"
+                android:startY="31"
+                android:endX="70"
+                android:endY="60">
+                <item
+                    android:color="#E6FFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#4DFFFFFF"
+                    android:offset="0.55" />
+                <item
+                    android:color="#00FFFFFF"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>
