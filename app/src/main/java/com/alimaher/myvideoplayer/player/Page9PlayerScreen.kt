@@ -545,26 +545,41 @@ fun Page9PlayerScreen(
                 }
 
                 if (!current.locked && !cleanCaptureInProgress) {
-                    AnimatedVisibility(
-                        visible = current.controlsVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        XPlayerControls(
-                            current,
-                            queue,
-                            vm,
-                            onBack,
-                            onCleanScreenshot,
-                            onDeleteSuccess,
+                    val playerUiStyle = current.settings.playerUiStyle
+                    if (playerUiStyle == 1) {
+                        ObsidianPlayerOverlay(
+                            s = current,
+                            vm = vm,
+                            onBack = onBack,
+                            onCleanScreenshot = onCleanScreenshot,
                             onInteraction = { lastInteractionTime = System.currentTimeMillis() },
-                            onActivePanelChanged = { hasActiveControlsPanel = it },
-                            onActiveDialogChanged = { hasActivePlayerDialog = it },
-                            onShowGuide = {
-                                guideRequested = true
-                                guideDismissed = false
-                            }
+                            activeSideOsd = activeSideOsd,
+                            seekCueForward = seekRippleForward,
+                            seekCueTrigger = seekRippleTrigger,
+                            captureInProgress = cleanCaptureInProgress
                         )
+                    } else {
+                        AnimatedVisibility(
+                            visible = current.controlsVisible,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            XPlayerControls(
+                                current,
+                                queue,
+                                vm,
+                                onBack,
+                                onCleanScreenshot,
+                                onDeleteSuccess,
+                                onInteraction = { lastInteractionTime = System.currentTimeMillis() },
+                                onActivePanelChanged = { hasActiveControlsPanel = it },
+                                onActiveDialogChanged = { hasActivePlayerDialog = it },
+                                onShowGuide = {
+                                    guideRequested = true
+                                    guideDismissed = false
+                                }
+                            )
+                        }
                     }
                 }
 
