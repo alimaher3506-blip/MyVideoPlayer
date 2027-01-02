@@ -48,7 +48,9 @@ data class PlayerSettings(
     val toolbarAlignRight: Boolean = true,
     val toolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation",
     val smartGroupingEnabled: Boolean = false,
-    val hasSeenPlayerGuide: Boolean = false
+    val hasSeenPlayerGuide: Boolean = false,
+    val playerUiStyle: Int = 1,
+    val hasChosenPlayerStyle: Boolean = false
 )
 
 data class SavedPlayback(val positionMs: Long = 0L, val speed: Float = 1f, val aspectMode: String = "fit", val brightness: Float = 0.5f)
@@ -87,6 +89,8 @@ class PlayerPreferencesRepository(private val context: Context) {
         val toolbarOrderKey = stringPreferencesKey("toolbar_order")
         val smartGrouping = booleanPreferencesKey("smart_grouping_enabled")
         val hasSeenPlayerGuide = booleanPreferencesKey("has_seen_player_guide")
+        val playerUiStyle = intPreferencesKey("player_ui_style")
+        val hasChosenPlayerStyle = booleanPreferencesKey("has_chosen_player_style")
     }
 
     private val defaults = PlayerSettings()
@@ -101,6 +105,8 @@ class PlayerPreferencesRepository(private val context: Context) {
         prefs[recentlyWatchedKey].orEmpty().split('\n').filter(String::isNotBlank)
     }
     val theme: Flow<Int> = safePreferences.map { (it[themeKey] ?: 1).coerceIn(0, 10) }
+    val playerUiStyle: Flow<Int> = safePreferences.map { (it[K.playerUiStyle] ?: defaults.playerUiStyle).coerceIn(0, 1) }
+    val hasChosenPlayerStyle: Flow<Boolean> = safePreferences.map { it[K.hasChosenPlayerStyle] ?: defaults.hasChosenPlayerStyle }
     suspend fun saveHomePreferences(value: String) { context.playerDataStore.edit { it[homePrefsKey] = value } }
     suspend fun recordRecentlyWatched(uri: String) {
         context.playerDataStore.edit { prefs ->
@@ -110,6 +116,8 @@ class PlayerPreferencesRepository(private val context: Context) {
     }
     suspend fun clearRecentlyWatched() { context.playerDataStore.edit { it.remove(recentlyWatchedKey) } }
     suspend fun saveTheme(value: Int) { context.playerDataStore.edit { it[themeKey] = value.coerceIn(0, 10) } }
+    suspend fun setPlayerUiStyle(style: Int) { context.playerDataStore.edit { it[K.playerUiStyle] = style.coerceIn(0, 1) } }
+    suspend fun markPlayerStyleChosen() { context.playerDataStore.edit { it[K.hasChosenPlayerStyle] = true } }
 
     val settings: Flow<PlayerSettings> = safePreferences.map { p ->
         PlayerSettings(
@@ -144,7 +152,9 @@ class PlayerPreferencesRepository(private val context: Context) {
             toolbarAlignRight = p[K.toolbarAlignRight] ?: defaults.toolbarAlignRight,
             toolbarOrder = p[K.toolbarOrderKey]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder,
             smartGroupingEnabled = p[K.smartGrouping] ?: defaults.smartGroupingEnabled,
-            hasSeenPlayerGuide = p[K.hasSeenPlayerGuide] ?: defaults.hasSeenPlayerGuide
+            hasSeenPlayerGuide = p[K.hasSeenPlayerGuide] ?: defaults.hasSeenPlayerGuide,
+            playerUiStyle = (p[K.playerUiStyle] ?: defaults.playerUiStyle).coerceIn(0, 1),
+            hasChosenPlayerStyle = p[K.hasChosenPlayerStyle] ?: defaults.hasChosenPlayerStyle
         )
     }
 
@@ -183,6 +193,8 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.toolbarOrderKey] = value.toolbarOrder
             p[K.smartGrouping] = value.smartGroupingEnabled
             p[K.hasSeenPlayerGuide] = value.hasSeenPlayerGuide
+            p[K.playerUiStyle] = value.playerUiStyle.coerceIn(0, 1)
+            p[K.hasChosenPlayerStyle] = value.hasChosenPlayerStyle
         }
     }
 
