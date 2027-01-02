@@ -1,12 +1,22 @@
 package com.alimaher.myvideoplayer
 
+import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val CONTAINER_DURATION_BAND_MS = 8 * 60 * 1000L
 
 /**
  * A series, anime or folder bucket produced by [SmartSeriesGrouper].
@@ -93,6 +103,55 @@ internal class VisualSignature private constructor(
 }
 
 /**
+ * Container level signature of a video: the encoding facts the file itself carries instead of the
+ * ones its name claims. Episodes of one series share it even when every file name was randomized,
+ * so it is the strongest signal the organizer has for anonymous downloads.
+ *
+ * @property width decoded frame width in pixels, `0` when the container did not report one.
+ * @property height decoded frame height in pixels, `0` when unknown.
+ * @property frameRate rounded frames per second, `0` when unknown.
+ * @property videoMime MIME type of the first video track, for example `video/avc`.
+ * @property audioMime MIME type of the first audio track, for example `audio/mp4a-latm`.
+ * @property audioSampleRate sample rate of the first audio track in Hz, `0` when unknown.
+ * @property durationMs play duration in milliseconds, `0` when unknown.
+ * @property embeddedTitle `METADATA_KEY_TITLE` of the container, blank when absent.
+ * @property embeddedAlbum `METADATA_KEY_ALBUM` of the container, blank when absent.
+ */
+data class ContainerFingerprint(
+    val width: Int = 0,
+    val height: Int = 0,
+    val frameRate: Int = 0,
+    val videoMime: String = "",
+    val audioMime: String = "",
+    val audioSampleRate: Int = 0,
+    val durationMs: Long = 0L,
+    val embeddedTitle: String = "",
+    val embeddedAlbum: String = ""
+) {
+    /** True when the container yielded at least one usable signal. */
+    val hasSignal: Boolean
+        get() = (width > 0 && height > 0) || embeddedTitle.isNotBlank() || embeddedAlbum.isNotBlank()
+
+    /** `1920x1080` style key, or blank when no frame size was reported. */
+    val dimensionKey: String
+        get() = if (width > 0 && height > 0) "${width}x$height" else ""
+
+    /** Encoding facts shared by every episode of one release, blank when nothing was reported. */
+    val encodingKey: String
+        get() = listOf(
+            dimensionKey,
+            videoMime,
+            audioMime,
+            if (audioSampleRate > 0) audioSampleRate.toString() else "",
+            if (frameRate > 0) frameRate.toString() else ""
+        ).filter(String::isNotBlank).joinToString("|")
+
+    /** `±8 min` duration band index, or `-1` when the duration is unknown. */
+    val durationBand: Long
+        get() = if (durationMs > 0L) durationMs / CONTAINER_DURATION_BAND_MS else -1L
+}
+
+/**
  * Groups library videos into real collections by combining several weak signals: cleaned release
  * names, folder, resolution tags, duration and thumbnail fingerprints.
  *
@@ -110,6 +169,7 @@ object SmartSeriesGrouper {
     private const val VISUAL_DISTANCE_THRESHOLD = 26
     private const val UNKNOWN_FOLDER = "الفيديوهات"
     private const val SIGNATURE_CACHE_SIZE = 512
+    private const val FINGERPRINT_CACHE_SIZE = 512
 
     private const val OBFUSCATED_DIGIT_PERCENT = 30
     private const val OBFUSCATED_MIN_LETTERS = 4
@@ -165,34 +225,51 @@ object SmartSeriesGrouper {
         }
     )
 
+    private val fingerprintCache = ConcurrentHashMap<String, ContainerFingerprint>()
+
     private data class VideoEntry(
         val video: Video,
         val title: String,
         val folderKey: String,
         val obfuscated: Boolean,
         val resolution: Int,
-        val signature: VisualSignature?
+        val signature: VisualSignature?,
+        val fingerprint: ContainerFingerprint
     )
 
     /**
-     * Buckets [videos] into series/anime collections of two or more matching titles plus visually
-     * matching collections, all computed on [Dispatchers.Default].
+     * Buckets [videos] into series/anime collections of two or more matching titles, into
+     * collections whose containers share an identical internal signature, plus visually matching
+     * collections. Container metadata is read on [Dispatchers.IO], the grouping itself runs on
+     * [Dispatchers.Default].
      *
+     * @param context used to open the media containers of the library.
      * @param videos library videos in any order.
      * @param watchHistoryIds recently watched uris, most recent first.
      * @return collections with a last-watched cover video; standalone videos are excluded.
      */
-    suspend fun groupVideos(videos: List<Video>, watchHistoryIds: List<String>): List<SmartGroup> =
-        withContext(Dispatchers.Default) { organize(videos, watchHistoryIds) { video -> cachedSignature(video) } }
+    suspend fun groupVideos(context: Context, videos: List<Video>, watchHistoryIds: List<String>): List<SmartGroup> {
+        val containerSignals = fingerprints(context, videos)
+        return withContext(Dispatchers.Default) {
+            organize(
+                videos = videos,
+                watchHistoryIds = watchHistoryIds,
+                signatureOf = { video -> cachedSignature(video) },
+                fingerprintOf = { video -> containerSignals[video.id] ?: ContainerFingerprint() }
+            )
+        }
+    }
 
     /**
      * Blocking variant of [groupVideos]; [signatureOf] supplies thumbnail fingerprints so the
-     * caller decides when cached bitmaps may be read.
+     * caller decides when cached bitmaps may be read and [fingerprintOf] supplies container
+     * signatures, which keeps the merge rules testable without a media provider.
      */
     internal fun organize(
         videos: List<Video>,
         watchHistoryIds: List<String>,
-        signatureOf: (Video) -> VisualSignature?
+        signatureOf: (Video) -> VisualSignature?,
+        fingerprintOf: (Video) -> ContainerFingerprint = { ContainerFingerprint() }
     ): List<SmartGroup> {
         if (videos.isEmpty()) return emptyList()
         val entries = videos.map { video ->
@@ -202,7 +279,8 @@ object SmartSeriesGrouper {
                 folderKey = folderKey(video),
                 obfuscated = isObfuscated(video.name),
                 resolution = resolutionBucket(video.name),
-                signature = signatureOf(video)
+                signature = signatureOf(video),
+                fingerprint = fingerprintOf(video)
             )
         }
 
@@ -217,14 +295,12 @@ object SmartSeriesGrouper {
             if (key.isBlank() || bucket.size < MIN_SERIES_SIZE) leftovers += bucket
         }
 
+        val unmatched = mutableListOf<VideoEntry>()
         entries.filter { it.obfuscated }.forEach { entry ->
-            val target = seriesCandidates
-                .filter { candidate -> candidate.any { member -> member.folderKey == entry.folderKey } }
-                .map { candidate -> candidate to candidate.sumOf { member -> matchScore(entry, member) } }
-                .filter { (_, score) -> score > 0 }
-                .maxByOrNull { (_, score) -> score }
-                ?.first
-            if (target != null) target += entry else leftovers += entry
+            val target = metadataTarget(entry, seriesCandidates)
+                ?: containerTarget(entry, seriesCandidates)
+                ?: visualTarget(entry, seriesCandidates)
+            if (target != null) target += entry else unmatched += entry
         }
 
         val groups = mutableListOf<SmartGroup>()
@@ -237,7 +313,20 @@ object SmartSeriesGrouper {
                 key = "series:${members.first().title.lowercase(Locale.ROOT)}"
             )
         }
-        visualClusters(leftovers).forEach { cluster ->
+        val containerPool = leftovers + unmatched
+        val deepClusters = containerClusters(containerPool)
+        val clusteredIds = deepClusters.flatMap { cluster -> cluster.map { it.video.id } }.toSet()
+        deepClusters.forEach { cluster ->
+            val episodes = sortedEpisodes(cluster.map { it.video })
+            val title = clusterTitle(cluster)
+            groups += SmartGroup(
+                title = title,
+                episodes = episodes,
+                coverVideo = coverVideo(episodes, watchHistoryIds),
+                key = "container:${containerKey(cluster.first().fingerprint).orEmpty()}:${cluster.minOf { it.video.id }}"
+            )
+        }
+        visualClusters(containerPool.filterNot { it.video.id in clusteredIds }).forEach { cluster ->
             val episodes = sortedEpisodes(cluster.map { it.video })
             val title = cluster.map { it.title }.distinct().singleOrNull()
                 ?: cluster.first().video.folder.ifBlank { UNKNOWN_FOLDER }
@@ -360,6 +449,154 @@ object SmartSeriesGrouper {
             score += 3
         }
         return score
+    }
+
+    /**
+     * Reads the internal container metadata of [videos] on [Dispatchers.IO], memoised per uri so
+     * repeated grouping runs never reopen the same file. Videos whose container reports nothing
+     * usable are absent from the result.
+     */
+    suspend fun fingerprints(context: Context, videos: List<Video>): Map<Long, ContainerFingerprint> =
+        withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            videos.mapNotNull { video ->
+                val cacheKey = "${video.uri}|${video.size}|${video.duration}"
+                val fingerprint = fingerprintCache[cacheKey] ?: readFingerprint(appContext, video).also { read ->
+                    if (fingerprintCache.size >= FINGERPRINT_CACHE_SIZE) fingerprintCache.clear()
+                    fingerprintCache[cacheKey] = read
+                }
+                if (fingerprint.hasSignal) video.id to fingerprint else null
+            }.toMap()
+        }
+
+    /** Reads dimensions, FPS, codecs, sample rate, duration and embedded tags of one container. */
+    private fun readFingerprint(context: Context, video: Video): ContainerFingerprint {
+        var retriever: MediaMetadataRetriever? = null
+        var extractor: MediaExtractor? = null
+        return try {
+            val metadata = MediaMetadataRetriever()
+            retriever = metadata
+            metadata.setDataSource(context, video.uri)
+            var width = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            var height = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rotation = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val durationMs = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val embeddedTitle = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+            val embeddedAlbum = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
+
+            var frameRate = 0f
+            var videoMime = ""
+            var audioMime = ""
+            var sampleRate = 0
+            val tracks = MediaExtractor()
+            extractor = tracks
+            tracks.setDataSource(context, video.uri, null)
+            for (index in 0 until tracks.trackCount) {
+                val format = tracks.getTrackFormat(index)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                when {
+                    mime.startsWith("video/") && videoMime.isBlank() -> {
+                        videoMime = mime
+                        if (width <= 0) width = format.intValue(MediaFormat.KEY_WIDTH)
+                        if (height <= 0) height = format.intValue(MediaFormat.KEY_HEIGHT)
+                        frameRate = format.floatValue(MediaFormat.KEY_FRAME_RATE)
+                    }
+                    mime.startsWith("audio/") && audioMime.isBlank() -> {
+                        audioMime = mime
+                        sampleRate = format.intValue(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                }
+            }
+            if (rotation == 90 || rotation == 270) {
+                val swap = width
+                width = height
+                height = swap
+            }
+            ContainerFingerprint(
+                width = width.coerceAtLeast(0),
+                height = height.coerceAtLeast(0),
+                frameRate = if (frameRate > 0f) frameRate.roundToInt() else 0,
+                videoMime = videoMime,
+                audioMime = audioMime,
+                audioSampleRate = sampleRate.coerceAtLeast(0),
+                durationMs = if (durationMs > 0L) durationMs else video.duration,
+                embeddedTitle = embeddedTitle,
+                embeddedAlbum = embeddedAlbum
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("SmartSeriesGrouper", "Unable to read container metadata for ${video.uri}", error)
+            ContainerFingerprint()
+        } finally {
+            runCatching { retriever?.release() }
+            runCatching { extractor?.release() }
+        }
+    }
+
+    private fun MediaFormat.intValue(key: String): Int = runCatching { getInteger(key) }.getOrDefault(0)
+
+    private fun MediaFormat.floatValue(key: String): Float =
+        runCatching { getFloat(key) }.getOrElse { runCatching { getInteger(key).toFloat() }.getOrDefault(0f) }
+
+    /** Stable container signature key of [fingerprint], or `null` when it has no usable signal. */
+    private fun containerKey(fingerprint: ContainerFingerprint): String? =
+        fingerprint.encodingKey.takeIf { it.isNotBlank() }?.let { key -> "$key#${fingerprint.durationBand}" }
+
+    /** Embedded series name of [fingerprint], preferring the album tag over the episode title. */
+    private fun embeddedSeriesName(fingerprint: ContainerFingerprint): String =
+        fingerprint.embeddedAlbum.trim().ifBlank { cleanTitle(fingerprint.embeddedTitle) }
+
+    /**
+     * Candidate named by the embedded metadata of [entry], which is how an episode downloaded as
+     * `47famers2r5j_n.mp4` finds its series again.
+     */
+    private fun metadataTarget(entry: VideoEntry, candidates: List<MutableList<VideoEntry>>): MutableList<VideoEntry>? {
+        val hints = listOf(entry.fingerprint.embeddedAlbum, entry.fingerprint.embeddedTitle)
+            .map { cleanTitle(it).lowercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+        if (hints.isEmpty()) return null
+        val matches = candidates.filter { candidate ->
+            val title = candidate.first().title.lowercase(Locale.ROOT)
+            title.isNotBlank() && hints.any { hint -> hint.contains(title) || title.contains(hint) }
+        }
+        return matches.singleOrNull()
+    }
+
+    /** Candidate whose episodes share the exact internal container signature of [entry]. */
+    private fun containerTarget(entry: VideoEntry, candidates: List<MutableList<VideoEntry>>): MutableList<VideoEntry>? {
+        val key = containerKey(entry.fingerprint) ?: return null
+        val scored = candidates
+            .map { candidate -> candidate to candidate.count { member -> containerKey(member.fingerprint) == key } }
+            .filter { (_, matches) -> matches > 0 }
+        val best = scored.maxByOrNull { (_, matches) -> matches } ?: return null
+        return if (scored.count { (_, matches) -> matches == best.second } == 1) best.first else null
+    }
+
+    /** Legacy name, folder, duration and thumbnail match, used when the container carries no signal. */
+    private fun visualTarget(entry: VideoEntry, candidates: List<MutableList<VideoEntry>>): MutableList<VideoEntry>? =
+        candidates
+            .filter { candidate -> candidate.any { member -> member.folderKey == entry.folderKey } }
+            .map { candidate -> candidate to candidate.sumOf { member -> matchScore(entry, member) } }
+            .filter { (_, score) -> score > 0 }
+            .maxByOrNull { (_, score) -> score }
+            ?.first
+
+    /** Leftovers whose containers are compatible enough to be episodes of one release. */
+    private fun containerClusters(pool: List<VideoEntry>): List<List<VideoEntry>> =
+        pool.mapNotNull { entry -> containerKey(entry.fingerprint)?.let { key -> key to entry } }
+            .groupBy({ it.first }, { it.second })
+            .values
+            .filter { it.size >= MIN_SERIES_SIZE }
+            .map { it.toList() }
+
+    /** Series name for a container cluster: embedded tag first, then a shared title, then folder. */
+    private fun clusterTitle(cluster: List<VideoEntry>): String {
+        val embedded = cluster.map { embeddedSeriesName(it.fingerprint) }.filter { it.isNotBlank() }.distinct()
+        if (embedded.size == 1) return embedded.single()
+        val titles = cluster.map { it.title }.filter { it.isNotBlank() }.distinct()
+        if (titles.size == 1) return titles.single()
+        return cluster.first().video.folder.ifBlank { UNKNOWN_FOLDER }
     }
 
     private fun visualClusters(leftovers: List<VideoEntry>): List<List<VideoEntry>> {
