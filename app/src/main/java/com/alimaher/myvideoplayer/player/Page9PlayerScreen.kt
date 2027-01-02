@@ -164,6 +164,7 @@ fun Page9PlayerScreen(
     var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var hasActiveControlsPanel by remember { mutableStateOf(false) }
     var hasActivePlayerDialog by remember { mutableStateOf(false) }
+    var glassOverlayPanelOpen by remember { mutableStateOf(false) }
     val screenshotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             captureScope.launch {
@@ -285,6 +286,7 @@ fun Page9PlayerScreen(
                 Button({ vm.dispatch(PlayerEvent.Retry) }) { Text("إعادة المحاولة") }
             }
             is PlayerUiState.Ready -> {
+                val playerUiStyle = current.settings.playerUiStyle
                 val showStyleSelector = hasChosenPlayerStyle == false && !styleSheetDismissed
                 LaunchedEffect(showStyleSelector) {
                     if (showStyleSelector) vm.mediaPlayer()?.pause()
@@ -300,7 +302,8 @@ fun Page9PlayerScreen(
                     current.locked,
                     cleanCaptureInProgress,
                     hasActiveControlsPanel,
-                    hasActivePlayerDialog
+                    hasActivePlayerDialog,
+                    glassOverlayPanelOpen
                 ) {
                     if (
                         current.controlsVisible &&
@@ -309,6 +312,7 @@ fun Page9PlayerScreen(
                         !current.locked &&
                         !cleanCaptureInProgress &&
                         !hasActiveControlsPanel &&
+                        !glassOverlayPanelOpen &&
                         !hasActivePlayerDialog
                     ) {
                         delay(3000L)
@@ -484,19 +488,21 @@ fun Page9PlayerScreen(
                         }
                 )
 
-                if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "BRIGHTNESS") {
-                    VolumeBrightnessPill(
-                        icon = Icons.Default.BrightnessHigh,
-                        progress = current.brightness,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
-                    )
-                }
-                if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
-                    VolumeBrightnessPill(
-                        icon = Icons.Default.VolumeUp,
-                        progress = current.volume,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
-                    )
+                if (playerUiStyle == 0) {
+                    if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "BRIGHTNESS") {
+                        VolumeBrightnessPill(
+                            icon = Icons.Default.BrightnessHigh,
+                            progress = current.brightness,
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
+                        )
+                    }
+                    if (!current.locked && !cleanCaptureInProgress && activeSideOsd == "VOLUME") {
+                        VolumeBrightnessPill(
+                            icon = Icons.Default.VolumeUp,
+                            progress = current.volume,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
+                        )
+                    }
                 }
 
                 if (!current.locked && !cleanCaptureInProgress && current.settings.showLiveClock) {
@@ -517,22 +523,24 @@ fun Page9PlayerScreen(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = !current.locked && !cleanCaptureInProgress && seekRippleVisible,
-                    enter = fadeIn(tween(100)),
-                    exit = fadeOut(tween(220)),
-                    modifier = Modifier.align(if (seekRippleForward) Alignment.CenterEnd else Alignment.CenterStart)
-                        .fillMaxHeight().fillMaxWidth(0.35f)
-                        .clip(if (seekRippleForward) RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp) else RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
-                        .background(Color(0x591C1C1E))
-                ) {
-                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val yOffset = with(LocalDensity.current) { ((seekTapFraction - 0.5f) * maxHeight.toPx()).toDp() }
-                        DirectionalSeekRipple(
-                            forward = seekRippleForward,
-                            trigger = seekRippleTrigger,
-                            modifier = Modifier.offset(y = yOffset)
-                        )
+                if (playerUiStyle == 0) {
+                    AnimatedVisibility(
+                        visible = !current.locked && !cleanCaptureInProgress && seekRippleVisible,
+                        enter = fadeIn(tween(100)),
+                        exit = fadeOut(tween(220)),
+                        modifier = Modifier.align(if (seekRippleForward) Alignment.CenterEnd else Alignment.CenterStart)
+                            .fillMaxHeight().fillMaxWidth(0.35f)
+                            .clip(if (seekRippleForward) RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp) else RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
+                            .background(Color(0x591C1C1E))
+                    ) {
+                        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            val yOffset = with(LocalDensity.current) { ((seekTapFraction - 0.5f) * maxHeight.toPx()).toDp() }
+                            DirectionalSeekRipple(
+                                forward = seekRippleForward,
+                                trigger = seekRippleTrigger,
+                                modifier = Modifier.offset(y = yOffset)
+                            )
+                        }
                     }
                 }
 
@@ -551,7 +559,6 @@ fun Page9PlayerScreen(
                 }
 
                 if (!current.locked && !cleanCaptureInProgress) {
-                    val playerUiStyle = current.settings.playerUiStyle
                     if (playerUiStyle == 1) {
                         ObsidianPlayerOverlay(
                             s = current,
@@ -562,7 +569,8 @@ fun Page9PlayerScreen(
                             activeSideOsd = activeSideOsd,
                             seekCueForward = seekRippleForward,
                             seekCueTrigger = seekRippleTrigger,
-                            captureInProgress = cleanCaptureInProgress
+                            captureInProgress = cleanCaptureInProgress,
+                            onPanelChanged = { glassOverlayPanelOpen = it }
                         )
                     } else {
                         AnimatedVisibility(
