@@ -1097,7 +1097,7 @@ private fun XPlayerControls(
         onBack,
         onDeleteSuccess,
         latestInteraction,
-        onActiveDialogChanged = { hasActivePlayerDialog = it }
+        onActiveDialogChanged = onActiveDialogChanged
     )
 }
 
