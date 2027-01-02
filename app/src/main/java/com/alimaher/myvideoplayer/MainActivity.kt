@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -128,19 +129,25 @@ private data class AppThemeSpec(
 )
 
 private val appThemeSpecs = listOf(
-    AppThemeSpec(0, "أسود OLED", listOf(Color(0xFF000000), Color(0xFF0A0A0A)), Color(0xFF121212), Color(0xFFFF6D00), false),
-    AppThemeSpec(1, "برتقالي زاهي", listOf(Color(0xFFFF8C00), Color(0xFFE65C00), Color(0xFFB83D00)), Color(0xFF5A2100), Color(0xFFFFB74D), false),
-    AppThemeSpec(2, "داكن", listOf(Color(0xFF121316), Color(0xFF1C1E24)), Color(0xFF23262E), Color(0xFF64B5F6), false),
-    AppThemeSpec(3, "أزرق ليلي", listOf(Color(0xFF071324), Color(0xFF0F2342)), Color(0xFF132B4F), Color(0xFF38BDF8), false),
-    AppThemeSpec(4, "وردي متوهج", listOf(Color(0xFFF452C2), Color(0xFF9B4A7E), Color(0xFF4A3548)), Color(0xFF4E2646), Color(0xFFFF85D8), true),
-    AppThemeSpec(5, "مرجاني دافئ", listOf(Color(0xFFE94068), Color(0xFFEB5E4B), Color(0xFFEE7B34)), Color(0xFF4A1F24), Color(0xFFFF8A65), true),
-    AppThemeSpec(6, "أزرق ليموني", listOf(Color(0xFF008FD5), Color(0xFF1F8A70), Color(0xFF9AB800)), Color(0xFF16423C), Color(0xFFAEE800), true),
-    AppThemeSpec(7, "أخضر زمردي", listOf(Color(0xFF32E032), Color(0xFF248F24), Color(0xFF2E4A2E)), Color(0xFF1B421B), Color(0xFF69F0AE), true),
-    AppThemeSpec(9, "بنفسجي غروب", listOf(Color(0xFF9D4EDD), Color(0xFFD63384), Color(0xFFE85D4A)), Color(0xFF4A1D4E), Color(0xFFFF8FA3), true),
-    AppThemeSpec(10, "سماوي محيطي", listOf(Color(0xFF38C6F4), Color(0xFF1D7A9E), Color(0xFF284B59)), Color(0xFF173E4F), Color(0xFF64DFDF), true)
+    AppThemeSpec(0, "أسود OLED", listOf(Color(0xFF000000), Color(0xFF080808)), Color(0xFF121212), Color(0xFFFF6D00), false),
+    AppThemeSpec(1, "برتقالي زاهي", listOf(Color(0xFFD17300), Color(0xFFBD4B00), Color(0xFF973200)), Color(0xFF5A2100), Color(0xFFFFB74D), false),
+    AppThemeSpec(2, "داكن", listOf(Color(0xFF0F1012), Color(0xFF17191E)), Color(0xFF23262E), Color(0xFF64B5F6), false),
+    AppThemeSpec(3, "أزرق ليلي", listOf(Color(0xFF06101E), Color(0xFF0C1D36)), Color(0xFF132B4F), Color(0xFF38BDF8), false),
+    AppThemeSpec(4, "وردي متوهج", listOf(Color(0xFFF01BAF), Color(0xFF7F3D67), Color(0xFF3D2B3B)), Color(0xFF4E2646), Color(0xFFFF85D8), true),
+    AppThemeSpec(5, "مرجاني دافئ", listOf(Color(0xFFDA1947), Color(0xFFE53219), Color(0xFFDB5F12)), Color(0xFF4A1F24), Color(0xFFFF8A65), true),
+    AppThemeSpec(6, "أزرق ليموني", listOf(Color(0xFF0075AF), Color(0xFF19715C), Color(0xFF7E9700)), Color(0xFF16423C), Color(0xFFAEE800), true),
+    AppThemeSpec(7, "أخضر زمردي", listOf(Color(0xFF1EC31E), Color(0xFF1E751E), Color(0xFF263D26)), Color(0xFF1B421B), Color(0xFF69F0AE), true),
+    AppThemeSpec(9, "بنفسجي غروب", listOf(Color(0xFF8328CE), Color(0xFFB5246C), Color(0xFFDF341C)), Color(0xFF4A1D4E), Color(0xFFFF8FA3), true),
+    AppThemeSpec(10, "سماوي محيطي", listOf(Color(0xFF0DB3E9), Color(0xFF186482), Color(0xFF213E49)), Color(0xFF173E4F), Color(0xFF64DFDF), true)
 )
 
 private val folderRowShape = RoundedCornerShape(10.dp)
+private val DeepSurfaceColor = Color(0xFF141820)
+private val DeepDialogColor = Color(0xFF0E1116)
+private val SecondaryTextColor = Color(0xFFD6DCE5)
+private val PillBackground = Color(0xE6080A0E)
+private val DestructiveColor = Color(0xFFFF4D67)
+private val SelectedRowShape = RoundedCornerShape(14.dp)
 private val videoThumbnailShape = RoundedCornerShape(10.dp)
 private val videoRowNameStyle = TextStyle(
     color = Color.White,
@@ -148,7 +155,7 @@ private val videoRowNameStyle = TextStyle(
     fontWeight = FontWeight.Bold,
     shadow = Shadow(color = Color.Black.copy(alpha = 0.75f), offset = Offset(0f, 1f), blurRadius = 2f)
 )
-private val videoRowMetadataStyle = TextStyle(color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+private val videoRowMetadataStyle = TextStyle(color = SecondaryTextColor, fontSize = 12.sp)
 
 suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Uri, sourceName: String): Result<Uri> = withContext(Dispatchers.IO) {
     try {
@@ -347,14 +354,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
-        // Brand gradient, never a dark window: the launch window, the compose splash and the home
-        // gradient are one continuous colour field.
-        window.setBackgroundDrawable(
-            android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                NovaBrandSplashGradient.map { it.toArgb() }.toIntArray()
-            )
-        )
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(NovaSplashBaseColor.toArgb()))
         applyLaunchSystemBars(onSplash = true)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -370,10 +370,11 @@ class MainActivity : ComponentActivity() {
         setContent { NovaPlayerApp() }
     }
 
-    /** Brand orange while the splash owns the screen, black chrome afterwards. */
+    /** Deep amber while the splash owns the screen, black chrome afterwards. */
     private fun applyLaunchSystemBars(onSplash: Boolean) {
-        window.statusBarColor = if (onSplash) NovaBrandSplashGradient.first().toArgb() else android.graphics.Color.BLACK
-        window.navigationBarColor = if (onSplash) NovaBrandSplashGradient.last().toArgb() else android.graphics.Color.BLACK
+        val splashBarColor = NovaSplashBaseColor.toArgb()
+        window.statusBarColor = if (onSplash) splashBarColor else android.graphics.Color.BLACK
+        window.navigationBarColor = if (onSplash) splashBarColor else android.graphics.Color.BLACK
     }
 
     private fun queryVideos(): List<Video> = runCatching {
@@ -446,12 +447,12 @@ class MainActivity : ComponentActivity() {
         }
 
         val bgColor = themeSpec.gradient.first()
-        val surfaceColor = themeSpec.surface
         val accentColor = themeSpec.accent
 
-        MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = surfaceColor, onPrimary = Color.White, onSecondary = Color.White, onSurface = Color.White, outline = if (theme == 0) Color(0xFF2C2C2C) else accentColor.copy(alpha = 0.35f))) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = accentColor, secondary = accentColor, background = bgColor, surface = DeepSurfaceColor, surfaceVariant = DeepSurfaceColor, onPrimary = Color.White, onSecondary = Color.White, onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = SecondaryTextColor, outline = Color.White.copy(alpha = 0.18f))) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(themeSpec.gradient))) {
+                Box(Modifier.fillMaxSize().background(NovaSplashBaseColor)) {
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(themeSpec.gradient)))
                     when (page) {
                         Page.HOME -> Home(
                             videos = videos,
@@ -468,7 +469,6 @@ class MainActivity : ComponentActivity() {
                             onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
                             settings = { page = Page.SETTINGS },
                             accent = accentColor,
-                            surface = surfaceColor,
                             gradient = themeSpec.gradient
                         )
                         Page.SETTINGS -> Settings(
@@ -495,10 +495,12 @@ class MainActivity : ComponentActivity() {
                                     primary = previewSpec.accent,
                                     secondary = previewSpec.accent,
                                     background = previewSpec.gradient.first(),
-                                    surface = previewSpec.surface,
+                                    surface = DeepSurfaceColor,
                                     onPrimary = Color.White,
                                     onSecondary = Color.White,
-                                    onSurface = Color.White
+                                    onBackground = Color.White,
+                                    onSurface = Color.White,
+                                    onSurfaceVariant = SecondaryTextColor
                                 )
                             ) {
                                 Home(
@@ -516,7 +518,6 @@ class MainActivity : ComponentActivity() {
                                     onClearHistory = { scope.launch { useCases.clearRecentlyWatched() } },
                                     settings = { page = Page.SETTINGS },
                                     accent = previewSpec.accent,
-                                    surface = previewSpec.surface,
                                     gradient = previewSpec.gradient
                                 )
                             }
@@ -552,7 +553,6 @@ private fun Home(
     onClearHistory: () -> Unit,
     settings: () -> Unit,
     accent: Color,
-    surface: Color,
     gradient: List<Color>
 ) {
     val context = LocalContext.current
@@ -570,7 +570,6 @@ private fun Home(
     var confirmDeleteSelection by remember { mutableStateOf(false) }
     var smartGroupingNotice by remember { mutableStateOf<Boolean?>(null) }
     var openedGroupKey by remember { mutableStateOf<String?>(null) }
-    var showSelectionMenu by remember { mutableStateOf(false) }
     var renameVideo by remember { mutableStateOf<Video?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteVideo by remember { mutableStateOf<Video?>(null) }
@@ -648,186 +647,153 @@ private fun Home(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            if (selectionMode) {
-                TopAppBar(
-                    modifier = Modifier.padding(vertical = 4.dp),
-                    expandedHeight = 46.dp,
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.28f)),
-                    title = {
-                        Box(
-                            Modifier.size(28.dp).background(accent, CircleShape),
-                            contentAlignment = Alignment.Center
+            TopAppBar(
+                modifier = Modifier.padding(vertical = 4.dp),
+                expandedHeight = 46.dp,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.28f)),
+                title = {
+                    val group = openedGroup
+                    if (group != null) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(CircleShape).clickable { openedGroupKey = null }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(selectedIds.size.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    navigationIcon = { IconButton({ selectedIds = emptySet() }) { Icon(Icons.Default.Close, "إلغاء", tint = Color.White) } },
-                    actions = {
-                        IconButton({
-                            selectedIds = if (selectedIds.size == visible.size) emptySet() else visible.map { it.id }.toSet()
-                        }) { Icon(Icons.Default.SelectAll, "تحديد الكل", tint = Color.White) }
-                        IconButton({
-                            val uris = ArrayList(videos.filter { it.id in selectedIds }.map { it.uri })
-                            if (uris.isNotEmpty()) {
-                                val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "video/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris) }
-                                context.startActivity(Intent.createChooser(intent, "مشاركة"))
-                            }
-                            selectedIds = emptySet()
-                        }) { Icon(Icons.Default.Share, "مشاركة", tint = Color.White) }
-                        IconButton({ confirmDeleteSelection = true }) { Icon(Icons.Default.Delete, "حذف", tint = Color.White) }
-                        Box {
-                            IconButton({ showSelectionMenu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
-                            DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }, containerColor = Color(0xF51A1B20)) {
-                                DropdownMenuItem(text = { Text("تحويل إلى MP3", color = Color.White) }, onClick = {
-                                    showSelectionMenu = false
-                                    val selected = videos.filter { it.id in selectedIds }
-                                    scope.launch {
-                                        val failed = selected.count { video -> extractAudioToNovaMusic(context, video.uri, video.name).isFailure }
-                                        val message = if (failed == 0) "تم حفظ ملفات MP3 في Music/NovaPlayer" else "تعذر تحويل $failed من الملفات إلى MP3"
-                                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
-                                    }
-                                })
-                                DropdownMenuItem(text = { Text("إضافة إلى قائمة التشغيل", color = Color.White) }, onClick = {
-                                    showSelectionMenu = false
-                                    val selected = videos.filter { it.id in selectedIds }
-                                    scope.launch {
-                                        val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + selected.map { it.uri.toString() }).distinct()
-                                        useCases.saveHomePreferences(entries.joinToString("\n"))
-                                    }
-                                    android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
-                                    selectedIds = emptySet()
-                                })
-                                DropdownMenuItem(text = { Text("الخصائص", color = Color.White) }, onClick = {
-                                    showSelectionMenu = false
-                                    propertyVideos = runCatching { videos.filter { it.id in selectedIds } }.getOrNull()?.takeIf { it.isNotEmpty() }
-                                    selectedIds = emptySet()
-                                })
-                            }
-                        }
-                    }
-                )
-            } else {
-                TopAppBar(
-                    modifier = Modifier.padding(vertical = 4.dp),
-                    expandedHeight = 46.dp,
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.28f)),
-                    title = {
-                        val group = openedGroup
-                        if (group != null) {
-                            Row(
-                                Modifier.fillMaxWidth().clip(CircleShape).clickable { openedGroupKey = null }.padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "← ${group.title}",
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else if (openedFolder != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton({ openedFolder = null }) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) }
-                                Text(openedFolder!!, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        } else if (searchExpanded) {
-                            Row(
-                                Modifier.fillMaxWidth().height(40.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .border(BorderStroke(1.dp, Color.White), CircleShape)
-                                    .padding(start = 16.dp, end = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                    cursorBrush = SolidColor(Color.White),
-                                    decorationBox = { innerTextField ->
-                                        Box(contentAlignment = Alignment.CenterStart) {
-                                            if (query.isEmpty()) Text("ابحث عن فيديو...", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
-                                            innerTextField()
-                                        }
-                                    }
-                                )
-                                IconButton(
-                                    onClick = {
-                                        query = ""
-                                        searchExpanded = false
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(Icons.Default.Close, "إغلاق البحث", tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        } else {
-                            Text(stringResource(R.string.app_name), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    actions = {
-                        IconButton({
-                            if (searchExpanded) {
-                                query = ""
-                                searchExpanded = false
-                            } else {
-                                searchExpanded = true
-                            }
-                        }) { Icon(Icons.Default.Search, "بحث", tint = Color.White) }
-                        Box {
-                            IconButton({ showSortMenu = true }) { Icon(Icons.Default.Sort, "ترتيب", tint = Color.White) }
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = Color(0xF51A1B20)) {
-                                SortOption.entries.forEach { opt ->
-                                    DropdownMenuItem(
-                                        text = { Text(opt.label, color = if (sortBy == opt) accent else Color.White) },
-                                        onClick = { sortBy = opt; showSortMenu = false }
-                                    )
-                                }
-                            }
-                        }
-                        IconButton({
-                            val enableSmartGrouping = !smartGroupingEnabled
-                            toggleSmartGrouping()
-                            smartGroupingNotice = enableSmartGrouping
-                            if (enableSmartGrouping) {
-                                scope.launch {
-                                    val orderedUris = runCatching {
-                                        SmartSeriesGrouper.groupVideos(videos, watchedUris)
-                                            .flatMap { it.episodes }
-                                            .map { it.uri.toString() }
-                                            .distinct()
-                                    }.getOrDefault(emptyList())
-                                    if (orderedUris.isNotEmpty()) {
-                                        useCases.saveHomePreferences(orderedUris.joinToString("\n"))
-                                    }
-                                }
-                            }
-                        }) {
-                            BrickPyramidIcon(
-                                tint = if (smartGroupingEnabled) MaterialTheme.colorScheme.primary else Color.White,
-                                label = "التنظيم الذكي"
+                            Text(
+                                "← ${group.title}",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(settings) { Icon(Icons.Default.Settings, "الإعدادات", tint = Color.White) }
+                    } else if (openedFolder != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton({ openedFolder = null }) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) }
+                            Text(openedFolder!!, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else if (searchExpanded) {
+                        Row(
+                            Modifier.fillMaxWidth().height(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(BorderStroke(1.dp, Color.White), CircleShape)
+                                .padding(start = 16.dp, end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                cursorBrush = SolidColor(Color.White),
+                                decorationBox = { innerTextField ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (query.isEmpty()) Text("ابحث عن فيديو...", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                            IconButton(
+                                onClick = {
+                                    query = ""
+                                    searchExpanded = false
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.Close, "إغلاق البحث", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    } else {
+                        Text(stringResource(R.string.app_name), fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     }
-                )
-            }
+                },
+                actions = {
+                    IconButton({
+                        if (searchExpanded) {
+                            query = ""
+                            searchExpanded = false
+                        } else {
+                            searchExpanded = true
+                        }
+                    }) { Icon(Icons.Default.Search, "بحث", tint = Color.White) }
+                    Box {
+                        IconButton({ showSortMenu = true }) { Icon(Icons.Default.Sort, "ترتيب", tint = Color.White) }
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = DeepDialogColor) {
+                            SortOption.entries.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text(opt.label, color = if (sortBy == opt) accent else Color.White) },
+                                    onClick = { sortBy = opt; showSortMenu = false }
+                                )
+                            }
+                        }
+                    }
+                    IconButton({
+                        val enableSmartGrouping = !smartGroupingEnabled
+                        toggleSmartGrouping()
+                        smartGroupingNotice = enableSmartGrouping
+                        if (enableSmartGrouping) {
+                            scope.launch {
+                                val orderedUris = runCatching {
+                                    SmartSeriesGrouper.groupVideos(videos, watchedUris)
+                                        .flatMap { it.episodes }
+                                        .map { it.uri.toString() }
+                                        .distinct()
+                                }.getOrDefault(emptyList())
+                                if (orderedUris.isNotEmpty()) {
+                                    useCases.saveHomePreferences(orderedUris.joinToString("\n"))
+                                }
+                            }
+                        }
+                    }) {
+                        BrickPyramidIcon(
+                            tint = if (smartGroupingEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                            label = "التنظيم الذكي"
+                        )
+                    }
+                    IconButton(settings) { Icon(Icons.Default.Settings, "الإعدادات", tint = Color.White) }
+                }
+            )
         },
         bottomBar = {
-            NavigationBar(containerColor = Color.Black.copy(alpha = 0.28f), contentColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.height(54.dp)) {
-                NavigationBarItem(tab == HomeTab.VIDEOS, { tab = HomeTab.VIDEOS; openedFolder = null }, modifier = Modifier.padding(vertical = 4.dp), icon = { Icon(Icons.Default.VideoLibrary, null, Modifier.size(21.dp)) }, label = { Text("الفيديوهات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
-                NavigationBarItem(tab == HomeTab.FOLDERS, { tab = HomeTab.FOLDERS; openedFolder = null }, modifier = Modifier.padding(vertical = 4.dp), icon = { Icon(Icons.Default.Folder, null, Modifier.size(21.dp)) }, label = { Text("المجلدات", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
-                NavigationBarItem(tab == HomeTab.HISTORY, { tab = HomeTab.HISTORY; openedFolder = null }, modifier = Modifier.padding(vertical = 4.dp), icon = { Icon(Icons.Default.History, null, Modifier.size(21.dp)) }, label = { Text("السجل", fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = surface.copy(alpha = 0.85f), unselectedIconColor = Color.White.copy(alpha = 0.7f), unselectedTextColor = Color.White.copy(alpha = 0.7f)))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .navigationBarsPadding()
+                    .height(48.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    Triple(HomeTab.VIDEOS, Icons.Default.VideoLibrary, "الفيديوهات"),
+                    Triple(HomeTab.FOLDERS, Icons.Default.Folder, "المجلدات"),
+                    Triple(HomeTab.HISTORY, Icons.Default.History, "السجل")
+                ).forEach { (target, icon, label) ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { tab = target; openedFolder = null }
+                            .semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = if (tab == target) Color.White else Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
         }
     ) { pad ->
         LazyColumn(
             modifier = Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = if (selectionMode) 88.dp else 8.dp)
         ) {
             if (tab == HomeTab.VIDEOS && openedFolder == null) {
                 item(key = "home_folder_filters", contentType = "folder_filters") {
@@ -838,7 +804,7 @@ private fun Home(
                                 onClick = { folderFilter = "كل المجلدات" },
                                 label = { Text("الكل", fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = surface.copy(alpha = 0.85f),
+                                    containerColor = DeepSurfaceColor,
                                     selectedContainerColor = accent,
                                     labelColor = Color.White,
                                     selectedLabelColor = Color.White
@@ -852,7 +818,7 @@ private fun Home(
                                     onClick = { folderFilter = folder },
                                     label = { Text(folder, fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = surface.copy(alpha = 0.85f),
+                                        containerColor = DeepSurfaceColor,
                                         selectedContainerColor = accent,
                                         labelColor = Color.White,
                                         selectedLabelColor = Color.White
@@ -886,7 +852,7 @@ private fun Home(
                     }
                 }
                 if (historyVideos.isEmpty()) {
-                    item(key = "empty_history", contentType = "empty_state") { Text("لا توجد فيديوهات في السجل بعد", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
+                    item(key = "empty_history", contentType = "empty_state") { Text("لا توجد فيديوهات في السجل بعد", color = SecondaryTextColor, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp)) }
                 } else {
                     items(historyVideos, key = { it.id }, contentType = { "video_row" }) { vid ->
                         VideoRow(vid, resumePositions, accent, selectedIds.contains(vid.id),
@@ -921,14 +887,14 @@ private fun Home(
                     item(key = "empty_smart_groups", contentType = "empty_state") {
                         Text(
                             "لا توجد مجموعات مرتبطة بعد",
-                            color = Color.Gray,
+                            color = SecondaryTextColor,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 24.dp)
                         )
                     }
                 }
                 items(smartGroups, key = { "smart_group_${it.key}" }, contentType = { "smart_group" }) { group ->
-                    SmartGroupRow(group, resumePositions, accent, surface) { openedGroupKey = group.key }
+                    SmartGroupRow(group, resumePositions, accent) { openedGroupKey = group.key }
                 }
             } else {
                 items(libraryVideos, key = { it.id }, contentType = { "video_row" }) { vid ->
@@ -955,7 +921,60 @@ private fun Home(
                     )
                 }
             }
-            item(key = "home_bottom_space", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+
+    if (selectionMode) {
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 68.dp, start = 12.dp, end = 12.dp)
+                .shadow(16.dp, CircleShape)
+                .clip(CircleShape)
+                .background(DeepSurfaceColor)
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)), CircleShape)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            IconButton({ selectedIds = emptySet() }, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Close, "إلغاء التحديد", tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            Text(
+                text = selectedIds.size.toString(),
+                style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            IconButton({
+                selectedIds = if (selectedIds.size == visible.size) emptySet() else visible.map { it.id }.toSet()
+            }, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.SelectAll, "تحديد الكل", tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            IconButton({
+                val uris = ArrayList(videos.filter { it.id in selectedIds }.map { it.uri })
+                if (uris.isNotEmpty()) {
+                    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "video/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris) }
+                    context.startActivity(Intent.createChooser(intent, "مشاركة"))
+                }
+                selectedIds = emptySet()
+            }, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Share, "مشاركة", tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            IconButton({
+                val selected = videos.filter { it.id in selectedIds }
+                scope.launch {
+                    val entries = (persistedPlaylist.split('\n').filter { it.isNotBlank() } + selected.map { it.uri.toString() }).distinct()
+                    useCases.saveHomePreferences(entries.joinToString("\n"))
+                }
+                android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
+                selectedIds = emptySet()
+            }, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.PlaylistAdd, "إضافة إلى قائمة التشغيل", tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            IconButton({ confirmDeleteSelection = true }, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.Delete, "حذف", tint = DestructiveColor, modifier = Modifier.size(19.dp))
+            }
         }
     }
 
@@ -989,18 +1008,22 @@ private fun Home(
         }.getOrElse { "تعذر قراءة خصائص الفيديو" }
         AlertDialog(
             onDismissRequest = { propertyVideos = null },
-            containerColor = surface,
-            title = { Text("خصائص الفيديو", color = Color.White, fontSize = 16.sp) },
+            containerColor = DeepDialogColor,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("خصائص الفيديو", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = { Text(details, color = Color.White, fontSize = 13.sp) },
-            confirmButton = { TextButton({ propertyVideos = null }) { Text("إغلاق", color = accent) } }
+            confirmButton = {
+                TextButton({ propertyVideos = null }) { Text("إغلاق", color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            }
         )
     }
     if (confirmDeleteSelection) {
         val selectedVideos = videos.filter { it.id in selectedIds }
         AlertDialog(
             onDismissRequest = { confirmDeleteSelection = false },
-            containerColor = surface,
-            title = { Text("حذف الفيديوهات المحددة؟", color = Color.White) },
+            containerColor = DeepDialogColor,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("حذف الفيديوهات المحددة؟", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = { Text("سيتم حذف ${selectedVideos.size} فيديو نهائيًا.", color = Color.White) },
             confirmButton = {
                 TextButton({
@@ -1016,16 +1039,19 @@ private fun Home(
                             android.widget.Toast.makeText(context, "تعذر حذف ${outcome.failed} من الفيديوهات", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
-                }) { Text("حذف", color = Color.Red) }
+                }) { Text("حذف", color = DestructiveColor, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton({ confirmDeleteSelection = false }) { Text("إلغاء", color = accent) } }
+            dismissButton = {
+                TextButton({ confirmDeleteSelection = false }) { Text("إلغاء", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            }
         )
     }
     renameVideo?.let { video ->
         AlertDialog(
             onDismissRequest = { renameVideo = null },
-            containerColor = surface,
-            title = { Text("إعادة تسمية الملف", color = Color.White) },
+            containerColor = DeepDialogColor,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("إعادة تسمية الملف", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(renameText, { renameText = it }, singleLine = true, label = { Text("الاسم") }) },
             confirmButton = {
                 TextButton({
@@ -1035,16 +1061,19 @@ private fun Home(
                         refresh()
                     }
                     renameVideo = null
-                }) { Text("حفظ", color = accent) }
+                }) { Text("حفظ", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton({ renameVideo = null }) { Text("إلغاء", color = accent) } }
+            dismissButton = {
+                TextButton({ renameVideo = null }) { Text("إلغاء", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            }
         )
     }
     deleteVideo?.let { video ->
         AlertDialog(
             onDismissRequest = { deleteVideo = null },
-            containerColor = surface,
-            title = { Text("حذف الفيديو؟", color = Color.White) },
+            containerColor = DeepDialogColor,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("حذف الفيديو؟", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = { Text(video.name, color = Color.White) },
             confirmButton = {
                 TextButton({
@@ -1059,9 +1088,11 @@ private fun Home(
                             android.widget.Toast.makeText(context, "تعذر حذف الفيديو؛ تحقق من صلاحية الوصول للملف", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
-                }) { Text("حذف", color = Color.Red) }
+                }) { Text("حذف", color = DestructiveColor, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton({ deleteVideo = null }) { Text("إلغاء", color = accent) } }
+            dismissButton = {
+                TextButton({ deleteVideo = null }) { Text("إلغاء", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            }
         )
     }
     }
@@ -1107,13 +1138,13 @@ private fun Thumbnail(
         Box(
             modifier = Modifier.align(Alignment.BottomStart)
                 .padding(3.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color.Black.copy(alpha = 0.72f))
-                .padding(horizontal = 3.dp, vertical = 1.dp)
+                .clip(CircleShape)
+                .background(PillBackground)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             Text(
                 text = video.durationText,
-                style = TextStyle(color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                 maxLines = 1
             )
         }
@@ -1170,7 +1201,6 @@ private fun SmartGroupRow(
     group: SmartGroup,
     resumePositions: Map<String, Long>,
     accent: Color,
-    surface: Color,
     onClick: () -> Unit
 ) {
     val cover = group.coverVideo
@@ -1179,20 +1209,20 @@ private fun SmartGroupRow(
     }
     Row(
         Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(10.dp))
-            .background(surface.copy(alpha = 0.9f)).clickable(onClick = onClick).padding(horizontal = 2.dp),
+            .background(DeepSurfaceColor.copy(alpha = 0.9f)).clickable(onClick = onClick).padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
             Thumbnail(cover, progress, Modifier.width(116.dp).height(76.dp), accent, videoThumbnailShape)
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(3.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black.copy(alpha = 0.75f))
-                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                    .clip(CircleShape)
+                    .background(PillBackground)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = "${group.episodes.size} حلقات",
-                    style = TextStyle(color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                    style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
             }
@@ -1234,13 +1264,16 @@ private fun VideoRow(
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val rowOnClick = remember(video.id) { { currentOnClick() } }
     val rowOnLongClick = remember(video.id) { { currentOnLongClick() } }
-    val selectionGreen = Color(0xFF00C853)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(80.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isSelected) selectionGreen.copy(alpha = 0.12f) else Color.Transparent)
+            .clip(SelectedRowShape)
+            .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+            .then(
+                if (isSelected) Modifier.border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f)), SelectedRowShape)
+                else Modifier
+            )
             .combinedClickable(onClick = rowOnClick, onLongClick = rowOnLongClick)
             .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1250,7 +1283,7 @@ private fun VideoRow(
             if (isSelected) {
                 Box(
                     Modifier.align(Alignment.TopStart).padding(4.dp).size(24.dp)
-                        .clip(CircleShape).background(selectionGreen),
+                        .clip(CircleShape).background(accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Default.Check, "تم التحديد", tint = Color.White, modifier = Modifier.size(17.dp))
@@ -1265,7 +1298,7 @@ private fun VideoRow(
             IconButton({ showMenu = true }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.MoreVert, null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = Color(0xF51A1B20)) {
+            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = DeepDialogColor) {
                 DropdownMenuItem(text = { Text("مشاركة", color = Color.White, fontSize = 13.sp) }, onClick = {
                     showMenu = false
                     val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, video.uri) }
@@ -1302,9 +1335,9 @@ private fun FolderRow(folder: String, count: Int, accent: Color, onClick: () -> 
         Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(36.dp))
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(folder, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("$count فيديو", color = Color.Gray, fontSize = 11.sp)
+            Text("$count فيديو", color = SecondaryTextColor, fontSize = 11.sp)
         }
-        Icon(Icons.Default.ChevronLeft, null, tint = Color.Gray)
+        Icon(Icons.Default.ChevronLeft, null, tint = SecondaryTextColor)
     }
 }
 
@@ -1697,7 +1730,7 @@ private fun PlayerStyleCard(
         )
         Text(
             subtitle,
-            color = Color.White.copy(alpha = 0.7f),
+            color = SecondaryTextColor,
             fontSize = 11.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
