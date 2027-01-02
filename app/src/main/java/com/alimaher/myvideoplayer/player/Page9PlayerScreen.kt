@@ -147,6 +147,7 @@ fun Page9PlayerScreen(
     }
 
     val state by vm.state.collectAsStateWithLifecycle()
+    val hasChosenPlayerStyle by vm.hasChosenPlayerStyle.collectAsStateWithLifecycle<Boolean?>(initialValue = null)
     var gestureSpeed by remember { mutableStateOf(false) }
     var multiTouchGesture by remember { mutableStateOf(false) }
     var activeSideOsd by remember { mutableStateOf<String?>(null) }
@@ -159,6 +160,7 @@ fun Page9PlayerScreen(
     var showPlayPulse by remember { mutableStateOf(false) }
     var guideDismissed by remember(video.uri) { mutableStateOf(false) }
     var guideRequested by remember(video.uri) { mutableStateOf(false) }
+    var styleSheetDismissed by remember(video.uri) { mutableStateOf(false) }
     var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var hasActiveControlsPanel by remember { mutableStateOf(false) }
     var hasActivePlayerDialog by remember { mutableStateOf(false) }
@@ -283,6 +285,10 @@ fun Page9PlayerScreen(
                 Button({ vm.dispatch(PlayerEvent.Retry) }) { Text("إعادة المحاولة") }
             }
             is PlayerUiState.Ready -> {
+                val showStyleSelector = hasChosenPlayerStyle == false && !styleSheetDismissed
+                LaunchedEffect(showStyleSelector) {
+                    if (showStyleSelector) vm.mediaPlayer()?.pause()
+                }
                 LaunchedEffect(current.controlsVisible) {
                     if (current.controlsVisible) lastInteractionTime = System.currentTimeMillis()
                 }
@@ -583,7 +589,7 @@ fun Page9PlayerScreen(
                     }
                 }
 
-                if (guideRequested || (!current.settings.hasSeenPlayerGuide && !guideDismissed)) {
+                if (!showStyleSelector && (guideRequested || (!current.settings.hasSeenPlayerGuide && !guideDismissed))) {
                     ProGestureCoachmarkOverlay(
                         onDismiss = {
                             guideRequested = false
@@ -611,6 +617,18 @@ fun Page9PlayerScreen(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp).height(26.dp).background(Color.Black.copy(0.75f), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp),
+                    )
+                }
+
+                if (showStyleSelector) {
+                    PlayerStyleChoiceSheet(
+                        initialStyle = current.settings.playerUiStyle,
+                        onConfirm = { style ->
+                            styleSheetDismissed = true
+                            vm.setPlayerUiStyle(style)
+                            vm.markPlayerStyleChosen()
+                            vm.mediaPlayer()?.play()
+                        }
                     )
                 }
             }
@@ -1484,6 +1502,134 @@ private fun PlayerSheets(
                 }) { Text("حذف", color = Color.Red) }
             },
             dismissButton = { TextButton({ deleteDialogVisible = false }) { Text("إلغاء", color = MaterialTheme.colorScheme.primary) } }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerStyleChoiceSheet(
+    initialStyle: Int,
+    onConfirm: (Int) -> Unit
+) {
+    val accent = Color(0xFF2CE6B8)
+    var selected by remember { mutableIntStateOf(initialStyle.coerceIn(0, 1)) }
+    ModalBottomSheet(
+        onDismissRequest = { onConfirm(selected) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF0E141C),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "اختر تجربة المشغل المفضلة",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "يمكنك التبديل بينهما في أي وقت من الإعدادات",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 12.sp
+            )
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PlayerStyleChoiceCard(
+                    selected = selected == 1,
+                    icon = Icons.Default.AutoAwesome,
+                    title = "المشغل الزجاجي",
+                    description = "واجهة عصرية متوهجة وتحكم ذكي",
+                    badge = "موصى به",
+                    accent = accent,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                ) { selected = 1 }
+                PlayerStyleChoiceCard(
+                    selected = selected == 0,
+                    icon = Icons.Default.PlayCircleOutline,
+                    title = "المشغل الكلاسيكي",
+                    description = "الواجهة الأصلية البسيطة",
+                    accent = accent,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                ) { selected = 0 }
+            }
+            Button(
+                onClick = { onConfirm(selected) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = accent),
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text(
+                    "متابعة المشاهدة",
+                    color = Color(0xFF0B1016),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerStyleChoiceCard(
+    selected: Boolean,
+    icon: ImageVector,
+    title: String,
+    description: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(if (selected) Color(0xFF132A27) else Color(0xFF141B24))
+            .border(BorderStroke(1.5.dp, if (selected) accent else Color.White.copy(alpha = 0.12f)), shape)
+            .noRippleClickable(onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            icon,
+            null,
+            tint = if (selected) accent else Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(28.dp)
+        )
+        if (badge != null) {
+            Text(
+                badge,
+                color = Color(0xFF0B1016),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.clip(CircleShape).background(accent).padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+        Text(
+            description,
+            color = Color.White.copy(alpha = 0.65f),
+            fontSize = 10.sp,
+            textAlign = TextAlign.Center
         )
     }
 }
