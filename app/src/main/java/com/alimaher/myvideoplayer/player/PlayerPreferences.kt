@@ -47,6 +47,9 @@ data class PlayerSettings(
     val showRemainingTime: Boolean = true,
     val toolbarAlignRight: Boolean = true,
     val toolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation",
+    val glassToolbarAlignRight: Boolean = true,
+    val glassToolbarOrder: String = "speed,sleep,screenshot,background,mute,orientation",
+    val glassOverflowArrowTools: String = "",
     val smartGroupingEnabled: Boolean = false,
     val hasSeenPlayerGuide: Boolean = false,
     val playerUiStyle: Int = 1,
@@ -87,6 +90,9 @@ class PlayerPreferencesRepository(private val context: Context) {
         val showRemainingTime = booleanPreferencesKey("show_remaining_time")
         val toolbarAlignRight = booleanPreferencesKey("toolbar_align_right")
         val toolbarOrderKey = stringPreferencesKey("toolbar_order")
+        val glassToolbarAlignRight = booleanPreferencesKey("glass_toolbar_alignment")
+        val glassToolbarOrder = stringPreferencesKey("glass_toolbar_order")
+        val glassOverflowArrowTools = stringPreferencesKey("glass_overflow_arrow_tools")
         val smartGrouping = booleanPreferencesKey("smart_grouping_enabled")
         val hasSeenPlayerGuide = booleanPreferencesKey("has_seen_player_guide")
         val playerUiStyle = intPreferencesKey("player_ui_style")
@@ -151,6 +157,9 @@ class PlayerPreferencesRepository(private val context: Context) {
             showRemainingTime = p[K.showRemainingTime] ?: defaults.showRemainingTime,
             toolbarAlignRight = p[K.toolbarAlignRight] ?: defaults.toolbarAlignRight,
             toolbarOrder = p[K.toolbarOrderKey]?.takeIf { it.isNotBlank() } ?: defaults.toolbarOrder,
+            glassToolbarAlignRight = p[K.glassToolbarAlignRight] ?: defaults.glassToolbarAlignRight,
+            glassToolbarOrder = p[K.glassToolbarOrder]?.takeIf { it.isNotBlank() } ?: defaults.glassToolbarOrder,
+            glassOverflowArrowTools = p[K.glassOverflowArrowTools].orEmpty(),
             smartGroupingEnabled = p[K.smartGrouping] ?: defaults.smartGroupingEnabled,
             hasSeenPlayerGuide = p[K.hasSeenPlayerGuide] ?: defaults.hasSeenPlayerGuide,
             playerUiStyle = (p[K.playerUiStyle] ?: defaults.playerUiStyle).coerceIn(0, 1),
@@ -191,6 +200,9 @@ class PlayerPreferencesRepository(private val context: Context) {
             p[K.showRemainingTime] = value.showRemainingTime
             p[K.toolbarAlignRight] = value.toolbarAlignRight
             p[K.toolbarOrderKey] = value.toolbarOrder
+            p[K.glassToolbarAlignRight] = value.glassToolbarAlignRight
+            p[K.glassToolbarOrder] = value.glassToolbarOrder
+            p[K.glassOverflowArrowTools] = value.glassOverflowArrowTools
             p[K.smartGrouping] = value.smartGroupingEnabled
             p[K.hasSeenPlayerGuide] = value.hasSeenPlayerGuide
             p[K.playerUiStyle] = value.playerUiStyle.coerceIn(0, 1)

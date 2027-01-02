@@ -78,6 +78,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -472,7 +473,7 @@ class MainActivity : ComponentActivity() {
                             gradient = themeSpec.gradient
                         )
                         Page.SETTINGS -> Settings(
-                            settings, updateSetting, theme, setTheme, accentColor, themeSpec.gradient,
+                            settings, updateSetting, theme, setTheme, themeSpec.gradient,
                             previewThemeId, { previewThemeId = it }
                         ) { page = Page.HOME }
                         Page.PLAYER -> {
@@ -616,8 +617,8 @@ private fun Home(
         }
     }
 
-    val smartGroups by produceState(initialValue = emptyList<SmartGroup>(), visible, watchedUris) {
-        value = runCatching { SmartSeriesGrouper.groupVideos(visible, watchedUris) }.getOrElse { error ->
+    val smartGroups by produceState(initialValue = emptyList<SmartGroup>(), visible, watchedUris, context) {
+        value = runCatching { SmartSeriesGrouper.groupVideos(context, visible, watchedUris) }.getOrElse { error ->
             Log.w("MainActivity", "Smart grouping failed; showing flat videos", error)
             emptyList()
         }
@@ -736,7 +737,7 @@ private fun Home(
                         if (enableSmartGrouping) {
                             scope.launch {
                                 val orderedUris = runCatching {
-                                    SmartSeriesGrouper.groupVideos(videos, watchedUris)
+                                    SmartSeriesGrouper.groupVideos(context, videos, watchedUris)
                                         .flatMap { it.episodes }
                                         .map { it.uri.toString() }
                                         .distinct()
@@ -748,7 +749,7 @@ private fun Home(
                         }
                     }) {
                         BrickPyramidIcon(
-                            tint = if (smartGroupingEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                            tint = Color.White,
                             label = "التنظيم الذكي"
                         )
                     }
@@ -805,7 +806,7 @@ private fun Home(
                                 label = { Text("الكل", fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = DeepSurfaceColor,
-                                    selectedContainerColor = accent,
+                                    selectedContainerColor = Color.White.copy(alpha = 0.18f),
                                     labelColor = Color.White,
                                     selectedLabelColor = Color.White
                                 )
@@ -819,7 +820,7 @@ private fun Home(
                                     label = { Text(folder, fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = DeepSurfaceColor,
-                                        selectedContainerColor = accent,
+                                        selectedContainerColor = Color.White.copy(alpha = 0.18f),
                                         labelColor = Color.White,
                                         selectedLabelColor = Color.White
                                     )
@@ -880,7 +881,7 @@ private fun Home(
                 }
             } else if (tab == HomeTab.FOLDERS && openedFolder == null) {
                 items(folders, key = { "folder_${it.first}" }, contentType = { "folder_row" }) { (folder, items) ->
-                    FolderRow(folder, items.size, accent) { openedFolder = folder }
+                    FolderRow(folder, items.size) { openedFolder = folder }
                 }
             } else if (smartGroupingEnabled && tab == HomeTab.VIDEOS && openedFolder == null && openedGroup == null) {
                 if (smartGroups.isEmpty()) {
@@ -930,26 +931,32 @@ private fun Home(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 68.dp, start = 12.dp, end = 12.dp)
+                .height(54.dp)
                 .shadow(16.dp, CircleShape)
                 .clip(CircleShape)
                 .background(DeepSurfaceColor)
                 .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)), CircleShape)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            IconButton({ selectedIds = emptySet() }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.Close, "إلغاء التحديد", tint = Color.White, modifier = Modifier.size(19.dp))
+            // Rows lay out right to left here, so the first child is the far right of the capsule.
+            IconButton({ confirmDeleteSelection = true }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Delete, "حذف", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+            Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.18f)))
+            IconButton({ selectedIds = emptySet() }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Close, "إلغاء التحديد", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Text(
                 text = selectedIds.size.toString(),
-                style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
             IconButton({
                 selectedIds = if (selectedIds.size == visible.size) emptySet() else visible.map { it.id }.toSet()
-            }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.SelectAll, "تحديد الكل", tint = Color.White, modifier = Modifier.size(19.dp))
+            }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.SelectAll, "تحديد الكل", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             IconButton({
                 val uris = ArrayList(videos.filter { it.id in selectedIds }.map { it.uri })
@@ -958,8 +965,8 @@ private fun Home(
                     context.startActivity(Intent.createChooser(intent, "مشاركة"))
                 }
                 selectedIds = emptySet()
-            }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.Share, "مشاركة", tint = Color.White, modifier = Modifier.size(19.dp))
+            }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Share, "مشاركة", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             IconButton({
                 val selected = videos.filter { it.id in selectedIds }
@@ -969,11 +976,8 @@ private fun Home(
                 }
                 android.widget.Toast.makeText(context, "تمت إضافة العناصر إلى قائمة التشغيل", android.widget.Toast.LENGTH_SHORT).show()
                 selectedIds = emptySet()
-            }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.PlaylistAdd, "إضافة إلى قائمة التشغيل", tint = Color.White, modifier = Modifier.size(19.dp))
-            }
-            IconButton({ confirmDeleteSelection = true }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.Delete, "حذف", tint = DestructiveColor, modifier = Modifier.size(19.dp))
+            }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.PlaylistAdd, "إضافة إلى قائمة التشغيل", tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
     }
@@ -1271,7 +1275,7 @@ private fun VideoRow(
             .clip(SelectedRowShape)
             .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
             .then(
-                if (isSelected) Modifier.border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f)), SelectedRowShape)
+                if (isSelected) Modifier.border(BorderStroke(1.5.dp, Color.White), SelectedRowShape)
                 else Modifier
             )
             .combinedClickable(onClick = rowOnClick, onLongClick = rowOnLongClick)
@@ -1283,7 +1287,7 @@ private fun VideoRow(
             if (isSelected) {
                 Box(
                     Modifier.align(Alignment.TopStart).padding(4.dp).size(24.dp)
-                        .clip(CircleShape).background(accent),
+                        .clip(CircleShape).background(Color.White.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Default.Check, "تم التحديد", tint = Color.White, modifier = Modifier.size(17.dp))
@@ -1327,12 +1331,12 @@ private fun VideoRow(
 }
 
 @Composable
-private fun FolderRow(folder: String, count: Int, accent: Color, onClick: () -> Unit) {
+private fun FolderRow(folder: String, count: Int, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().height(56.dp).clip(folderRowShape).clickable(onClick = onClick).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Folder, null, tint = accent, modifier = Modifier.size(36.dp))
+        Icon(Icons.Default.Folder, null, tint = Color.White, modifier = Modifier.size(36.dp))
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(folder, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$count فيديو", color = SecondaryTextColor, fontSize = 11.sp)
@@ -1348,7 +1352,6 @@ private fun Settings(
     update: ((PlayerSettings) -> PlayerSettings) -> Unit,
     theme: Int,
     setTheme: (Int) -> Unit,
-    accent: Color,
     gradient: List<Color>,
     previewThemeId: Int?,
     setPreviewTheme: (Int?) -> Unit,
@@ -1367,28 +1370,46 @@ private fun Settings(
         "mute" to "كتم الصوت",
         "orientation" to "تدوير الشاشة"
     )
-    val defaultToolbarOrder = toolbarTools.map { it.first }
-    fun normalizeToolbarOrder(raw: String): List<String> {
+    val toolIds = toolbarTools.map { it.first }
+    val toolLabels = toolbarTools.toMap()
+    fun normalizeToolOrder(raw: String): List<String> {
         val configured = raw.split(',')
             .map { it.trim() }
-            .filter { it in defaultToolbarOrder }
+            .filter { it in toolIds }
             .distinct()
-        return configured + defaultToolbarOrder.filterNot(configured::contains)
+        return configured + toolIds.filterNot(configured::contains)
     }
-    // Held stable so the drag gesture handler never writes into a detached state object.
-    val toolbarOrderState = remember { mutableStateOf(normalizeToolbarOrder(settings.toolbarOrder)) }
-    val toolbarOrder = toolbarOrderState.value
+    fun splitTools(raw: String): Set<String> = raw.split(',').map { it.trim() }.filter { it in toolIds }.toSet()
+
+    // Held stable so the drag gesture handlers never write into a detached state object.
+    val toolbarOrderState = remember { mutableStateOf(normalizeToolOrder(settings.toolbarOrder)) }
     LaunchedEffect(settings.toolbarOrder) {
-        val normalized = normalizeToolbarOrder(settings.toolbarOrder)
+        val normalized = normalizeToolOrder(settings.toolbarOrder)
         if (normalized != toolbarOrderState.value) toolbarOrderState.value = normalized
     }
     val persistToolbarOrder = rememberUpdatedState<() -> Unit>({
         update { s -> s.copy(toolbarOrder = toolbarOrderState.value.joinToString(",")) }
     })
+    val glassOrderState = remember { mutableStateOf(normalizeToolOrder(settings.glassToolbarOrder)) }
+    LaunchedEffect(settings.glassToolbarOrder) {
+        val normalized = normalizeToolOrder(settings.glassToolbarOrder)
+        if (normalized != glassOrderState.value) glassOrderState.value = normalized
+    }
+    val glassArrowState = remember { mutableStateOf(splitTools(settings.glassOverflowArrowTools)) }
+    LaunchedEffect(settings.glassOverflowArrowTools) {
+        val configured = splitTools(settings.glassOverflowArrowTools)
+        if (configured != glassArrowState.value) glassArrowState.value = configured
+    }
+    val persistGlassOrder = rememberUpdatedState<(List<String>, Set<String>) -> Unit>({ order, arrowTools ->
+        update { s ->
+            s.copy(
+                glassToolbarOrder = order.joinToString(","),
+                glassOverflowArrowTools = arrowTools.joinToString(",")
+            )
+        }
+    })
     val dragItemHeight = 52.dp
-    val itemHeightPx = with(LocalDensity.current) { dragItemHeight.toPx() }
-    var draggingTool by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableStateOf(0f) }
+    val glassItemHeight = 58.dp
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(gradient))) {
         Scaffold(
@@ -1430,7 +1451,7 @@ private fun Settings(
                             .padding(horizontal = 14.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        SettingsSectionHeader(Icons.Default.Palette, "المظهر والثيمات", accent)
+                        SettingsSectionHeader(Icons.Default.Palette, "المظهر والثيمات")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(appThemeSpecs.filterNot { it.isFeatured }, key = { it.id }) { spec ->
                                 ThemeSwatch(spec, theme == spec.id || previewThemeId == spec.id, setTheme, setPreviewTheme)
@@ -1453,122 +1474,69 @@ private fun Settings(
                             .padding(horizontal = 14.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        SettingsSectionHeader(Icons.Default.Tune, "شريط أدوات المشغل", accent)
-                        Text("موضع شريط الأدوات", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        SettingsSectionHeader(Icons.Default.Tune, "شريط أدوات المشغل الكلاسيكي")
+                        SettingLabel("موضع شريط الأدوات")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(true to "يمين الشاشة", false to "يسار الشاشة").forEach { (alignRight, label) ->
-                                Box(
-                                    Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                                        .background(if (settings.toolbarAlignRight == alignRight) accent else Color.White.copy(alpha = 0.08f))
-                                        .clickable { update { s -> s.copy(toolbarAlignRight = alignRight) } }
-                                        .padding(vertical = 11.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(label, color = Color.White, fontSize = 13.sp)
+                                SelectablePill(label, settings.toolbarAlignRight == alignRight, Modifier.weight(1f)) {
+                                    update { s -> s.copy(toolbarAlignRight = alignRight) }
                                 }
                             }
                         }
-                        SettingsSectionHeader(Icons.Default.DragHandle, "ترتيب شريط أدوات المشغل", accent)
-                        Column(Modifier.fillMaxWidth()) {
-                            toolbarOrder.forEachIndexed { index, tool ->
-                                key(tool) {
-                                    val label = toolbarTools.first { it.first == tool }.second
-                                    val isDragging = draggingTool == tool
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(dragItemHeight)
-                                            .zIndex(if (isDragging) 1f else 0f)
-                                            .graphicsLayer {
-                                                translationY = if (isDragging) dragOffsetY else 0f
-                                                scaleX = if (isDragging) 1.02f else 1f
-                                                scaleY = if (isDragging) 1.02f else 1f
-                                                shadowElevation = if (isDragging) 8f else 0f
-                                            }
-                                            .background(
-                                                Color.White.copy(alpha = if (isDragging) 0.14f else 0.04f),
-                                                RoundedCornerShape(18.dp)
-                                            )
-                                            .padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            Modifier.size(26.dp).clip(CircleShape)
-                                                .background(accent.copy(alpha = if (isDragging) 0.5f else 0.22f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                (index + 1).toString(),
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        Box(
-                                            Modifier
-                                                .size(44.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isDragging) accent.copy(alpha = 0.35f)
-                                                    else Color.White.copy(alpha = 0.06f)
-                                                )
-                                                .pointerInput(Unit) {
-                                                    detectDragGestures(
-                                                        onDragStart = {
-                                                            draggingTool = tool
-                                                            dragOffsetY = 0f
-                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        },
-                                                        onDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            dragOffsetY += dragAmount.y
-                                                            val threshold = itemHeightPx * 0.5f
-                                                            var order = toolbarOrderState.value
-                                                            var movingIndex = order.indexOf(tool)
-                                                            while (dragOffsetY > threshold && movingIndex in 0 until order.lastIndex) {
-                                                                val reordered = order.toMutableList()
-                                                                reordered.add(movingIndex + 1, reordered.removeAt(movingIndex))
-                                                                order = reordered
-                                                                movingIndex += 1
-                                                                toolbarOrderState.value = order
-                                                                dragOffsetY -= itemHeightPx
-                                                            }
-                                                            while (movingIndex > 0 && dragOffsetY < -threshold) {
-                                                                val reordered = order.toMutableList()
-                                                                reordered.add(movingIndex - 1, reordered.removeAt(movingIndex))
-                                                                order = reordered
-                                                                movingIndex -= 1
-                                                                toolbarOrderState.value = order
-                                                                dragOffsetY += itemHeightPx
-                                                            }
-                                                        },
-                                                        onDragEnd = {
-                                                            draggingTool = null
-                                                            dragOffsetY = 0f
-                                                            persistToolbarOrder.value()
-                                                        },
-                                                        onDragCancel = {
-                                                            draggingTool = null
-                                                            dragOffsetY = 0f
-                                                            persistToolbarOrder.value()
-                                                        }
-                                                    )
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                Icons.Default.DragHandle,
-                                                contentDescription = "إعادة ترتيب $label",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
+                        SettingsSectionHeader(Icons.Default.DragHandle, "ترتيب شريط أدوات المشغل")
+                        ReorderableToolRows(
+                            orderState = toolbarOrderState,
+                            labels = toolLabels,
+                            rowHeight = dragItemHeight,
+                            onDragStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                            onDragFinished = { persistToolbarOrder.value() },
+                            trailing = {}
+                        )
+                    }
+                }
+                item(key = "glass_player_settings", contentType = "glass_player_settings") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(capsuleFill, capsuleShape)
+                            .border(capsuleBorder, capsuleShape)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SettingsSectionHeader(Icons.Default.AutoAwesome, "إعدادات المشغل الزجاجي")
+                        SettingLabel("محاذاة شريط الأدوات")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(true to "يمين", false to "يسار").forEach { (alignRight, label) ->
+                                SelectablePill(label, settings.glassToolbarAlignRight == alignRight, Modifier.weight(1f)) {
+                                    update { s -> s.copy(glassToolbarAlignRight = alignRight) }
+                                }
+                            }
+                        }
+                        SettingsSectionHeader(Icons.Default.DragHandle, "ترتيب أدوات المشغل الزجاجي")
+                        Text(
+                            "اسحب المقبض لإعادة الترتيب، وبدّل مكان كل أداة بين الشريط والسهم",
+                            color = SecondaryTextColor,
+                            fontSize = 11.sp,
+                            lineHeight = 18.sp
+                        )
+                        ReorderableToolRows(
+                            orderState = glassOrderState,
+                            labels = toolLabels,
+                            rowHeight = glassItemHeight,
+                            onDragStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                            onDragFinished = { persistGlassOrder.value(glassOrderState.value, glassArrowState.value) },
+                            trailing = { tool ->
+                                ToolPlacementPill(
+                                    inToolbar = tool !in glassArrowState.value,
+                                    onToggle = {
+                                        val next = if (tool in glassArrowState.value) glassArrowState.value - tool
+                                        else glassArrowState.value + tool
+                                        glassArrowState.value = next
+                                        persistGlassOrder.value(glassOrderState.value, next)
                                     }
-                                }
+                                )
                             }
-                        }
+                        )
                     }
                 }
                 item(key = "playback_settings", contentType = "playback_settings") {
@@ -1580,16 +1548,15 @@ private fun Settings(
                             .padding(horizontal = 14.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        SettingsSectionHeader(Icons.Default.PlayCircleFilled, "التشغيل", accent)
+                        SettingsSectionHeader(Icons.Default.PlayCircleFilled, "التشغيل")
                         Spacer(Modifier.height(2.dp))
-                        Text("تصميم واجهة المشغل", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        SettingLabel("تصميم واجهة المشغل")
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerStyleCard(
                                 selected = settings.playerUiStyle == 1,
                                 icon = Icons.Default.AutoAwesome,
                                 title = "المشغل الزجاجي",
                                 subtitle = "واجهة عصرية متوهجة",
-                                accent = accent,
                                 modifier = Modifier.weight(1f)
                             ) { update { s -> s.copy(playerUiStyle = 1, hasChosenPlayerStyle = true) } }
                             PlayerStyleCard(
@@ -1597,7 +1564,6 @@ private fun Settings(
                                 icon = Icons.Default.PlayCircleOutline,
                                 title = "المشغل الكلاسيكي",
                                 subtitle = "الواجهة الأصلية المعتادة",
-                                accent = accent,
                                 modifier = Modifier.weight(1f)
                             ) { update { s -> s.copy(playerUiStyle = 0, hasChosenPlayerStyle = true) } }
                         }
@@ -1619,7 +1585,7 @@ private fun Settings(
                             .padding(horizontal = 14.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        SettingsSectionHeader(Icons.Default.TouchApp, "الإيماءات", accent)
+                        SettingsSectionHeader(Icons.Default.TouchApp, "الإيماءات")
                         SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } }
                         SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } }
                         SettingSwitch("إيماءة لقطة الشاشة (ضمّ إصبعين)", settings.pinchScreenshotGesture) { update { s -> s.copy(pinchScreenshotGesture = it) } }
@@ -1680,11 +1646,209 @@ private fun ThemeSwatch(
 }
 
 @Composable
-private fun SettingsSectionHeader(icon: ImageVector, title: String, accent: Color) {
+private fun SettingsSectionHeader(icon: ImageVector, title: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = accent, modifier = Modifier.size(26.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(10.dp))
-        Text(title, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(
+            title,
+            color = Color(0xFFE2E8F0),
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SettingLabel(text: String) {
+    Text(
+        text,
+        color = Color.White,
+        fontSize = 13.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.heightIn(min = 20.dp)
+    )
+}
+
+@Composable
+private fun SelectablePill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (selected) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.06f))
+            .border(BorderStroke(1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.16f)), shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ToolPlacementPill(inToolbar: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), CircleShape)
+            .clickable(onClick = onToggle)
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PlacementSegment("في الشريط", inToolbar)
+        PlacementSegment("في السهم", !inToolbar)
+    }
+}
+
+@Composable
+private fun PlacementSegment(label: String, active: Boolean) {
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(if (active) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+            fontSize = 10.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Numbered tool rows with a drag handle. [orderState] is rewritten while the finger moves so the
+ * list follows the drag at display refresh rate; [onDragFinished] persists the final order.
+ */
+@Composable
+private fun ReorderableToolRows(
+    orderState: MutableState<List<String>>,
+    labels: Map<String, String>,
+    rowHeight: Dp,
+    onDragStart: () -> Unit,
+    onDragFinished: () -> Unit,
+    trailing: @Composable (String) -> Unit
+) {
+    val itemHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
+    var draggingTool by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+    Column(Modifier.fillMaxWidth()) {
+        orderState.value.forEachIndexed { index, tool ->
+            key(tool) {
+                val label = labels[tool] ?: tool
+                val isDragging = draggingTool == tool
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(rowHeight)
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (isDragging) dragOffsetY else 0f
+                            scaleX = if (isDragging) 1.02f else 1f
+                            scaleY = if (isDragging) 1.02f else 1f
+                            shadowElevation = if (isDragging) 8f else 0f
+                        }
+                        .background(
+                            Color.White.copy(alpha = if (isDragging) 0.14f else 0.04f),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(26.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text((index + 1).toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        label,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    trailing(tool)
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(if (isDragging) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                            .pointerInput(tool) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        draggingTool = tool
+                                        dragOffsetY = 0f
+                                        onDragStart()
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetY += dragAmount.y
+                                        val threshold = itemHeightPx * 0.5f
+                                        var order = orderState.value
+                                        var movingIndex = order.indexOf(tool)
+                                        while (dragOffsetY > threshold && movingIndex in 0 until order.lastIndex) {
+                                            val reordered = order.toMutableList()
+                                            reordered.add(movingIndex + 1, reordered.removeAt(movingIndex))
+                                            order = reordered
+                                            movingIndex += 1
+                                            orderState.value = order
+                                            dragOffsetY -= itemHeightPx
+                                        }
+                                        while (movingIndex > 0 && dragOffsetY < -threshold) {
+                                            val reordered = order.toMutableList()
+                                            reordered.add(movingIndex - 1, reordered.removeAt(movingIndex))
+                                            order = reordered
+                                            movingIndex -= 1
+                                            orderState.value = order
+                                            dragOffsetY += itemHeightPx
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        draggingTool = null
+                                        dragOffsetY = 0f
+                                        onDragFinished()
+                                    },
+                                    onDragCancel = {
+                                        draggingTool = null
+                                        dragOffsetY = 0f
+                                        onDragFinished()
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.DragHandle,
+                            contentDescription = "إعادة ترتيب $label",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1694,7 +1858,6 @@ private fun PlayerStyleCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    accent: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1702,39 +1865,18 @@ private fun PlayerStyleCard(
     Column(
         modifier
             .clip(shape)
-            .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+            .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f))
             .border(
-                BorderStroke(
-                    if (selected) 1.5.dp else 1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.18f)
-                ),
+                BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.18f)),
                 shape
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
-            modifier = Modifier.size(26.dp)
-        )
-        Text(
-            title,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            subtitle,
-            color = SecondaryTextColor,
-            fontSize = 11.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, color = SecondaryTextColor, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1742,7 +1884,18 @@ private fun PlayerStyleCard(
 private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked, onChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color.White.copy(alpha = 0.32f),
+                checkedBorderColor = Color.White,
+                uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
+                uncheckedTrackColor = Color.White.copy(alpha = 0.10f),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.24f)
+            )
+        )
     }
 }
 
