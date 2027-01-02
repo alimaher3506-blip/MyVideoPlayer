@@ -612,8 +612,8 @@ private fun Home(
         }
     }
 
-    val smartGroups: List<SmartGroup> = remember(visible, watchedUris) {
-        runCatching { SmartSeriesGrouper.groupVideos(visible, watchedUris) }.getOrElse { error ->
+    val smartGroups by produceState(initialValue = emptyList<SmartGroup>(), visible, watchedUris) {
+        value = runCatching { SmartSeriesGrouper.groupVideos(visible, watchedUris) }.getOrElse { error ->
             Log.w("MainActivity", "Smart grouping failed; showing flat videos", error)
             emptyList()
         }
@@ -789,14 +789,16 @@ private fun Home(
                             toggleSmartGrouping()
                             smartGroupingNotice = enableSmartGrouping
                             if (enableSmartGrouping) {
-                                val orderedUris = runCatching {
-                                    SmartSeriesGrouper.groupVideos(videos, watchedUris)
-                                        .flatMap { it.episodes }
-                                        .map { it.uri.toString() }
-                                        .distinct()
-                                }.getOrDefault(emptyList())
-                                if (orderedUris.isNotEmpty()) {
-                                    scope.launch { useCases.saveHomePreferences(orderedUris.joinToString("\n")) }
+                                scope.launch {
+                                    val orderedUris = runCatching {
+                                        SmartSeriesGrouper.groupVideos(videos, watchedUris)
+                                            .flatMap { it.episodes }
+                                            .map { it.uri.toString() }
+                                            .distinct()
+                                    }.getOrDefault(emptyList())
+                                    if (orderedUris.isNotEmpty()) {
+                                        useCases.saveHomePreferences(orderedUris.joinToString("\n"))
+                                    }
                                 }
                             }
                         }) {
@@ -910,6 +912,16 @@ private fun Home(
                     FolderRow(folder, items.size, accent) { openedFolder = folder }
                 }
             } else if (smartGroupingEnabled && tab == HomeTab.VIDEOS && openedFolder == null && openedGroup == null) {
+                if (smartGroups.isEmpty()) {
+                    item(key = "empty_smart_groups", contentType = "empty_state") {
+                        Text(
+                            "لا توجد مجموعات مرتبطة بعد",
+                            color = Color.Gray,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    }
+                }
                 items(smartGroups, key = { "smart_group_${it.key}" }, contentType = { "smart_group" }) { group ->
                     SmartGroupRow(group, resumePositions, accent, surface) { openedGroupKey = group.key }
                 }
@@ -1089,11 +1101,16 @@ private fun Thumbnail(
         }
         Box(
             modifier = Modifier.align(Alignment.BottomStart)
-                .padding(4.dp)
-                .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .padding(3.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 3.dp, vertical = 1.dp)
         ) {
-            Text(video.durationText, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(
+                text = video.durationText,
+                style = TextStyle(color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                maxLines = 1
+            )
         }
     }
 }
@@ -1161,14 +1178,18 @@ private fun SmartGroupRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Thumbnail(cover, progress, Modifier.width(104.dp).height(64.dp), accent, videoThumbnailShape)
+            Thumbnail(cover, progress, Modifier.width(116.dp).height(76.dp), accent, videoThumbnailShape)
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                Modifier.align(Alignment.BottomEnd).padding(3.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(Color.Black.copy(alpha = 0.75f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
             ) {
-                Text("${group.episodes.size} حلقات", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    text = "${group.episodes.size} حلقات",
+                    style = TextStyle(color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                    maxLines = 1
+                )
             }
         }
         Text(
@@ -1220,7 +1241,7 @@ private fun VideoRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Thumbnail(video, progress, Modifier.width(104.dp).height(64.dp), accent, videoThumbnailShape)
+            Thumbnail(video, progress, Modifier.width(116.dp).height(76.dp), accent, videoThumbnailShape)
             if (isSelected) {
                 Box(
                     Modifier.align(Alignment.TopStart).padding(4.dp).size(24.dp)
