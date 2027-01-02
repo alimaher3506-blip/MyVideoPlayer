@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shadow
@@ -135,8 +137,14 @@ private val appThemeSpecs = listOf(
 )
 
 private val folderRowShape = RoundedCornerShape(10.dp)
-private val videoRowNameStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-private val videoRowMetadataStyle = TextStyle(color = Color.Gray, fontSize = 11.sp)
+private val videoThumbnailShape = RoundedCornerShape(10.dp)
+private val videoRowNameStyle = TextStyle(
+    color = Color.White,
+    fontSize = 15.sp,
+    fontWeight = FontWeight.Bold,
+    shadow = Shadow(color = Color.Black.copy(alpha = 0.75f), offset = Offset(0f, 1f), blurRadius = 2f)
+)
+private val videoRowMetadataStyle = TextStyle(color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
 
 suspend fun extractAudioToNovaMusic(context: android.content.Context, source: Uri, sourceName: String): Result<Uri> = withContext(Dispatchers.IO) {
     try {
@@ -702,8 +710,10 @@ private fun Home(
                         } else if (searchExpanded) {
                             Row(
                                 Modifier.fillMaxWidth().height(40.dp)
-                                    .background(Color.White.copy(alpha = 0.16f), CircleShape)
-                                    .padding(horizontal = 14.dp),
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .border(BorderStroke(1.dp, Color.White), CircleShape)
+                                    .padding(start = 16.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 BasicTextField(
@@ -712,6 +722,7 @@ private fun Home(
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                    cursorBrush = SolidColor(Color.White),
                                     decorationBox = { innerTextField ->
                                         Box(contentAlignment = Alignment.CenterStart) {
                                             if (query.isEmpty()) Text("ابحث عن فيديو...", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
@@ -719,8 +730,14 @@ private fun Home(
                                         }
                                     }
                                 )
-                                IconButton({ searchExpanded = false; query = "" }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Default.Close, null, Modifier.size(18.dp), tint = Color.White)
+                                IconButton(
+                                    onClick = {
+                                        query = ""
+                                        searchExpanded = false
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, "إغلاق البحث", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                             }
                         } else {
@@ -728,9 +745,14 @@ private fun Home(
                         }
                     },
                     actions = {
-                        if (!searchExpanded) {
-                            IconButton({ searchExpanded = true }) { Icon(Icons.Default.Search, "بحث", tint = Color.White) }
-                        }
+                        IconButton({
+                            if (searchExpanded) {
+                                query = ""
+                                searchExpanded = false
+                            } else {
+                                searchExpanded = true
+                            }
+                        }) { Icon(Icons.Default.Search, "بحث", tint = Color.White) }
                         Box {
                             IconButton({ showSortMenu = true }) { Icon(Icons.Default.Sort, "ترتيب", tint = Color.White) }
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = Color(0xF51A1B20)) {
@@ -1067,7 +1089,13 @@ private fun Home(
 }
 
 @Composable
-private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifier, accent: Color) {
+private fun Thumbnail(
+    video: Video,
+    progress: Float,
+    modifier: Modifier = Modifier,
+    accent: Color,
+    shape: Shape = RectangleShape
+) {
     val context = LocalContext.current
     val cachedThumbnail = remember(video.id) { runCatching { VideoThumbnailCache.get(video.id) }.getOrNull() }
     val thumbnail by if (cachedThumbnail != null) {
@@ -1083,7 +1111,7 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
         }
     }
 
-    Box(modifier.clip(RectangleShape).background(Color(0xFF1A1A1A))) {
+    Box(modifier.clip(shape).background(Color(0xFF1A1A1A))) {
         thumbnail?.let {
             Image(
                 bitmap = it,
@@ -1097,16 +1125,13 @@ private fun Thumbnail(video: Video, progress: Float, modifier: Modifier = Modifi
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))
             }
         }
-        Row(
-            modifier = Modifier.align(Alignment.BottomEnd)
+        Box(
+            modifier = Modifier.align(Alignment.BottomStart)
                 .padding(4.dp)
-                .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
-                .border(BorderStroke(0.75.dp, Color.Black.copy(alpha = 0.88f)), RoundedCornerShape(4.dp))
-                .padding(horizontal = 5.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 2.dp)
         ) {
-            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(10.dp), tint = Color.White)
-            Text(format(video.duration), color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(video.durationText, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
@@ -1117,11 +1142,18 @@ private fun CompactVideoCard(video: Video, resumePositions: Map<String, Long>, a
         if (video.duration > 0) ((resumePositions[video.uri.toString()] ?: 0L).toFloat() / video.duration).coerceIn(0f, 1f) else 0f
     }
     Column(
-        Modifier.width(128.dp).height(94.dp)
-            .clickable { open(video) }
+        Modifier.width(96.dp).clickable { open(video) },
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Thumbnail(video, progress, Modifier.fillMaxWidth().height(72.dp), accent)
-        Text(video.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+        Thumbnail(video, progress, Modifier.width(96.dp).height(124.dp), accent, videoThumbnailShape)
+        Text(
+            video.name.substringBeforeLast('.'),
+            color = Color.White,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+        )
     }
 }
 
@@ -1284,34 +1316,32 @@ private fun VideoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(104.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(80.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (isSelected) selectionGreen.copy(alpha = 0.12f) else Color.Transparent)
-            .then(if (isSelected) Modifier.border(2.dp, selectionGreen, RoundedCornerShape(12.dp)) else Modifier)
             .combinedClickable(onClick = rowOnClick, onLongClick = rowOnLongClick)
-            .padding(vertical = 4.dp, horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Thumbnail(video, progress, Modifier.size(118.dp, 96.dp), accent)
+            Thumbnail(video, progress, Modifier.width(104.dp).height(64.dp), accent, videoThumbnailShape)
             if (isSelected) {
                 Box(
-                    Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp)
-                        .clip(CircleShape).background(selectionGreen)
-                        .border(1.dp, Color.White, CircleShape),
+                    Modifier.align(Alignment.TopStart).padding(4.dp).size(24.dp)
+                        .clip(CircleShape).background(selectionGreen),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Check, "تم التحديد", tint = Color.White, modifier = Modifier.size(19.dp))
+                    Icon(Icons.Default.Check, "تم التحديد", tint = Color.White, modifier = Modifier.size(17.dp))
                 }
             }
         }
-        Column(Modifier.padding(start = 10.dp).weight(1f)) {
+        Column(Modifier.padding(horizontal = 10.dp).weight(1f), verticalArrangement = Arrangement.Center) {
             Text(video.name, style = videoRowNameStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(video.folderMetadata, style = videoRowMetadataStyle, maxLines = 1)
+            Text(video.folderMetadata, style = videoRowMetadataStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         Box {
-            IconButton({ showMenu = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.MoreVert, null, tint = Color.LightGray, modifier = Modifier.size(18.dp))
+            IconButton({ showMenu = true }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.MoreVert, null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = Color(0xF51A1B20)) {
                 DropdownMenuItem(text = { Text("مشاركة", color = Color.White, fontSize = 13.sp) }, onClick = {
