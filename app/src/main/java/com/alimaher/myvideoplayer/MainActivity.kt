@@ -35,7 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -77,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.media3.common.util.UnstableApi
 import com.alimaher.myvideoplayer.player.Page9PlayerScreen
 import com.alimaher.myvideoplayer.player.PlayerSettings
@@ -457,7 +460,7 @@ class MainActivity : ComponentActivity() {
                             gradient = themeSpec.gradient
                         )
                         Page.SETTINGS -> Settings(
-                            settings, updateSetting, theme, setTheme, accentColor, bgColor, surfaceColor,
+                            settings, updateSetting, theme, setTheme, accentColor, themeSpec.gradient,
                             previewThemeId, { previewThemeId = it }
                         ) { page = Page.HOME }
                         Page.PLAYER -> {
@@ -1311,13 +1314,16 @@ private fun Settings(
     theme: Int,
     setTheme: (Int) -> Unit,
     accent: Color,
-    bg: Color,
-    surface: Color,
+    gradient: List<Color>,
     previewThemeId: Int?,
     setPreviewTheme: (Int?) -> Unit,
     back: () -> Unit
 ) {
     BackHandler(enabled = true, onBack = back)
+    val haptics = LocalHapticFeedback.current
+    val capsuleShape = RoundedCornerShape(26.dp)
+    val capsuleFill = Color.White.copy(alpha = 0.09f)
+    val capsuleBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
     val toolbarTools = listOf(
         "speed" to "السرعة",
         "sleep" to "مؤقت النوم",
@@ -1327,48 +1333,68 @@ private fun Settings(
         "orientation" to "تدوير الشاشة"
     )
     val defaultToolbarOrder = toolbarTools.map { it.first }
-    val configuredToolbarOrder = settings.toolbarOrder.split(',')
-        .map { it.trim() }
-        .filter { it in defaultToolbarOrder }
-        .distinct()
-    val normalizedToolbarOrder = configuredToolbarOrder + defaultToolbarOrder.filterNot(configuredToolbarOrder::contains)
-    val toolbarOrderState = remember(settings.toolbarOrder) { mutableStateOf(normalizedToolbarOrder) }
-    var toolbarOrder by toolbarOrderState
-    val moveToolbarItem = rememberUpdatedState<(String, Int) -> Unit>({ tool, step ->
-        val currentOrder = toolbarOrderState.value
-        val currentIndex = currentOrder.indexOf(tool)
-        val targetIndex = (currentIndex + step).coerceIn(0, currentOrder.lastIndex)
-        if (currentIndex != targetIndex) {
-            val reordered = currentOrder.toMutableList()
-            val movedTool = reordered.removeAt(currentIndex)
-            reordered.add(targetIndex, movedTool)
-            toolbarOrderState.value = reordered
-        }
-    })
+    fun normalizeToolbarOrder(raw: String): List<String> {
+        val configured = raw.split(',')
+            .map { it.trim() }
+            .filter { it in defaultToolbarOrder }
+            .distinct()
+        return configured + defaultToolbarOrder.filterNot(configured::contains)
+    }
+    // Held stable so the drag gesture handler never writes into a detached state object.
+    val toolbarOrderState = remember { mutableStateOf(normalizeToolbarOrder(settings.toolbarOrder)) }
+    val toolbarOrder = toolbarOrderState.value
+    LaunchedEffect(settings.toolbarOrder) {
+        val normalized = normalizeToolbarOrder(settings.toolbarOrder)
+        if (normalized != toolbarOrderState.value) toolbarOrderState.value = normalized
+    }
     val persistToolbarOrder = rememberUpdatedState<() -> Unit>({
         update { s -> s.copy(toolbarOrder = toolbarOrderState.value.joinToString(",")) }
     })
-    Scaffold(
-        containerColor = bg,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
-                title = { Text("الإعدادات والمظهر", fontSize = 18.sp) },
-                navigationIcon = { IconButton(back) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White) } }
-            )
-        }
-    ) { pad ->
-        LazyColumn(
-            Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "theme_settings", contentType = "theme_settings") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = surface
+    val dragItemHeight = 52.dp
+    val itemHeightPx = with(LocalDensity.current) { dragItemHeight.toPx() }
+    var draggingTool by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(gradient))) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .height(46.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconButton(back, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.ArrowBack, "رجوع", tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "الإعدادات والمظهر",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        ) { pad ->
+            LazyColumn(
+                Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "theme_settings", contentType = "theme_settings") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(capsuleFill, capsuleShape)
+                            .border(capsuleBorder, capsuleShape)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         SettingsSectionHeader(Icons.Default.Palette, "المظهر والثيمات", accent)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(appThemeSpecs.filterNot { it.isFeatured }, key = { it.id }) { spec ->
@@ -1383,20 +1409,21 @@ private fun Settings(
                         }
                     }
                 }
-            }
-            item(key = "toolbar_settings", contentType = "toolbar_settings") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = surface
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "toolbar_settings", contentType = "toolbar_settings") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(capsuleFill, capsuleShape)
+                            .border(capsuleBorder, capsuleShape)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         SettingsSectionHeader(Icons.Default.Tune, "شريط أدوات المشغل", accent)
                         Text("موضع شريط الأدوات", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(true to "يمين الشاشة", false to "يسار الشاشة").forEach { (alignRight, label) ->
                                 Box(
-                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                    Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
                                         .background(if (settings.toolbarAlignRight == alignRight) accent else Color.White.copy(alpha = 0.08f))
                                         .clickable { update { s -> s.copy(toolbarAlignRight = alignRight) } }
                                         .padding(vertical = 11.dp),
@@ -1408,49 +1435,116 @@ private fun Settings(
                         }
                         SettingsSectionHeader(Icons.Default.DragHandle, "ترتيب شريط أدوات المشغل", accent)
                         Column(Modifier.fillMaxWidth()) {
-                            toolbarOrder.forEach { tool ->
+                            toolbarOrder.forEachIndexed { index, tool ->
                                 key(tool) {
-                                val label = toolbarTools.first { it.first == tool }.second
-                                Row(
-                                    Modifier.fillMaxWidth().height(56.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                    Icon(
-                                        Icons.Default.DragHandle,
-                                        contentDescription = "إعادة ترتيب $label",
-                                        tint = Color.White,
-                                        modifier = Modifier.padding(horizontal = 12.dp).size(26.dp).pointerInput(tool) {
-                                            var accumulatedDrag = 0f
-                                            detectVerticalDragGestures(
-                                                onDragEnd = { persistToolbarOrder.value() },
-                                                onDragCancel = { persistToolbarOrder.value() },
-                                                onVerticalDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    accumulatedDrag += dragAmount
-                                                    val threshold = 28.dp.toPx()
-                                                    if (kotlin.math.abs(accumulatedDrag) >= threshold) {
-                                                        moveToolbarItem.value(tool, if (accumulatedDrag > 0f) 1 else -1)
-                                                        accumulatedDrag %= threshold
-                                                    }
-                                                }
+                                    val label = toolbarTools.first { it.first == tool }.second
+                                    val isDragging = draggingTool == tool
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(dragItemHeight)
+                                            .zIndex(if (isDragging) 1f else 0f)
+                                            .graphicsLayer {
+                                                translationY = if (isDragging) dragOffsetY else 0f
+                                                scaleX = if (isDragging) 1.02f else 1f
+                                                scaleY = if (isDragging) 1.02f else 1f
+                                                shadowElevation = if (isDragging) 8f else 0f
+                                            }
+                                            .background(
+                                                Color.White.copy(alpha = if (isDragging) 0.14f else 0.04f),
+                                                RoundedCornerShape(18.dp)
+                                            )
+                                            .padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            Modifier.size(26.dp).clip(CircleShape)
+                                                .background(accent.copy(alpha = if (isDragging) 0.5f else 0.22f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                (index + 1).toString(),
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
-                                    )
-                                }
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        Box(
+                                            Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isDragging) accent.copy(alpha = 0.35f)
+                                                    else Color.White.copy(alpha = 0.06f)
+                                                )
+                                                .pointerInput(Unit) {
+                                                    detectDragGestures(
+                                                        onDragStart = {
+                                                            draggingTool = tool
+                                                            dragOffsetY = 0f
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragOffsetY += dragAmount.y
+                                                            val threshold = itemHeightPx * 0.5f
+                                                            var order = toolbarOrderState.value
+                                                            var movingIndex = order.indexOf(tool)
+                                                            while (dragOffsetY > threshold && movingIndex in 0 until order.lastIndex) {
+                                                                val reordered = order.toMutableList()
+                                                                reordered.add(movingIndex + 1, reordered.removeAt(movingIndex))
+                                                                order = reordered
+                                                                movingIndex += 1
+                                                                toolbarOrderState.value = order
+                                                                dragOffsetY -= itemHeightPx
+                                                            }
+                                                            while (movingIndex > 0 && dragOffsetY < -threshold) {
+                                                                val reordered = order.toMutableList()
+                                                                reordered.add(movingIndex - 1, reordered.removeAt(movingIndex))
+                                                                order = reordered
+                                                                movingIndex -= 1
+                                                                toolbarOrderState.value = order
+                                                                dragOffsetY += itemHeightPx
+                                                            }
+                                                        },
+                                                        onDragEnd = {
+                                                            draggingTool = null
+                                                            dragOffsetY = 0f
+                                                            persistToolbarOrder.value()
+                                                        },
+                                                        onDragCancel = {
+                                                            draggingTool = null
+                                                            dragOffsetY = 0f
+                                                            persistToolbarOrder.value()
+                                                        }
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Default.DragHandle,
+                                                contentDescription = "إعادة ترتيب $label",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            item(key = "playback_settings", contentType = "playback_settings") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = surface
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item(key = "playback_settings", contentType = "playback_settings") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(capsuleFill, capsuleShape)
+                            .border(capsuleBorder, capsuleShape)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         SettingsSectionHeader(Icons.Default.PlayCircleFilled, "التشغيل", accent)
                         Spacer(Modifier.height(2.dp))
                         Text("تصميم واجهة المشغل", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1481,14 +1575,15 @@ private fun Settings(
                         SettingSwitch("إظهار الوقت المتبقي -MM:SS", settings.showRemainingTime) { update { s -> s.copy(showRemainingTime = it) } }
                     }
                 }
-            }
-            item(key = "gesture_settings", contentType = "gesture_settings") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = surface
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item(key = "gesture_settings", contentType = "gesture_settings") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(capsuleFill, capsuleShape)
+                            .border(capsuleBorder, capsuleShape)
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         SettingsSectionHeader(Icons.Default.TouchApp, "الإيماءات", accent)
                         SettingSwitch("سحب اليمين للصوت", settings.edgeVolumeGesture) { update { s -> s.copy(edgeVolumeGesture = it) } }
                         SettingSwitch("سحب اليسار للسطوع", settings.edgeBrightnessGesture) { update { s -> s.copy(edgeBrightnessGesture = it) } }
