@@ -47,6 +47,12 @@ private const val MARK_START_SCALE = 0.96f
 private val SplashEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
 /**
+ * Deep amber that the launch window and the first compose frame share, so the app never shows a
+ * black frame between the system splash and the brand gradient.
+ */
+internal val NovaSplashBaseColor = Color(0xFF3A1600)
+
+/**
  * The single brand gradient. The launch window background is composed from these same stops, so
  * the system splash, the window and the first compose frame are one continuous colour.
  */
@@ -73,7 +79,13 @@ fun SplashScreen(
         )
     }
     var showActiveTheme by remember { mutableStateOf(false) }
+    var showBrand by remember { mutableStateOf(false) }
 
+    val brand by animateFloatAsState(
+        targetValue = if (showBrand) 1f else 0f,
+        animationSpec = tween(durationMillis = BRAND_HOLD_MS.toInt(), easing = SplashEasing),
+        label = "splashBrandReveal",
+    )
     val blend by animateFloatAsState(
         targetValue = if (showActiveTheme) 1f else 0f,
         animationSpec = tween(durationMillis = THEME_BLEND_MS, easing = SplashEasing),
@@ -81,6 +93,7 @@ fun SplashScreen(
     )
 
     LaunchedEffect(Unit) {
+        showBrand = true
         delay(BRAND_HOLD_MS)
         showActiveTheme = true
         delay(THEME_BLEND_MS.toLong())
@@ -90,8 +103,14 @@ fun SplashScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(colors = NovaBrandSplashGradient)),
+            .background(NovaSplashBaseColor),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = brand }
+                .background(Brush.verticalGradient(colors = NovaBrandSplashGradient)),
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
